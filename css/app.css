@@ -1575,3 +1575,4 @@ body[data-cm=trends] .only-trends{display:block}
 .tr-row input,.tr-row select{background:var(--panel3);border:1px solid var(--line);border-radius:8px;padding:6px 8px;color:var(--text);font:inherit;font-size:13px;width:110px}
 .tr-row select[data-tr-f=quality]{width:auto;min-width:140px}
 .tr-go{width:100%;margin-top:10px}
+.ehx-note .ic{width:13px;height:13px;vertical-align:-2px}
