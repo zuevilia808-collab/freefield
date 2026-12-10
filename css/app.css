@@ -609,6 +609,14 @@ body[data-cm=voice] .gen-row,body[data-cm=voice] .model-line{display:none}
 .ehx-se:hover:not(:disabled){border-color:var(--free);color:var(--text)}
 .ehx-se.on{border:1px solid rgba(212,255,58,.5);background:rgba(212,255,58,.08);color:var(--free)}
 .ehx-se .ic{width:14px;height:14px}
+.ehx-se-w{display:inline-flex;align-items:center;gap:2px}
+.ehx-se.synth{border-style:dashed}
+.ehx-se-re{width:28px;height:28px;border-radius:50%;display:grid;place-items:center;color:var(--em);background:transparent}
+.ehx-se-re:hover:not(:disabled){color:var(--free);background:rgba(212,255,58,.08)}
+.ehx-se-re .ic{width:13px;height:13px}
+.ehx-synth{display:flex;gap:8px;align-items:flex-start;margin:-2px 0 10px;font-size:12px;color:var(--text2);line-height:1.45}
+.ehx-synth .ic{flex:none;width:14px;height:14px;color:var(--free);margin-top:2px}
+.ehx-synth .ic + .ic, .ehx-synth .ic:not(:first-child){display:inline;vertical-align:-2px;margin:0 2px}
 .ehx-tips{margin-top:12px;font-size:12.5px;color:var(--text2)}
 .ehx-tips summary{cursor:pointer;color:var(--free);font-weight:600}
 .ehx-tips ul{margin:8px 0 0;padding-left:18px;display:grid;gap:6px}
@@ -628,6 +636,8 @@ body[data-cm=voice] .gen-row,body[data-cm=voice] .model-line{display:none}
 .ehx-star{flex:none;width:34px;height:34px;border-radius:10px;display:grid;place-items:center;color:var(--em);background:transparent}
 .ehx-star.fav{color:#ffd54d}
 .ehx-star.fav .ic{fill:currentColor}
+.ehx-dpre{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:4px}
+.ehx-abrow .ehx-btn.sm{margin-left:4px}
 .ehx-file{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:12px;font-size:13px;color:var(--text2)}
 .ehx-file>span{display:flex;align-items:center;gap:8px;min-width:0;white-space:nowrap;overflow:hidden}
 .ehx-file b{overflow:hidden;text-overflow:ellipsis;color:var(--text)}
