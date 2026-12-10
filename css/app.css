@@ -595,6 +595,39 @@ body[data-cm=voice] .gen-row,body[data-cm=voice] .model-line{display:none}
 .ehx-rec-lvl i{display:block;height:100%;width:0;background:var(--free);transition:width .08s}
 .ehx-rec-text{font-size:16px;line-height:1.55;margin:0}
 .ehx-rec-text small{display:block;color:var(--em);font-size:12.5px;margin-bottom:6px}
+.ehx-rec-for{display:flex;align-items:center;gap:8px;margin:0 0 10px;font-size:13px;color:var(--text2)}
+.ehx-rec-for b{color:var(--free)}
+.ehx-slots{display:flex;flex-direction:column;gap:10px}
+.ehx-slot{border:1px solid var(--el);border-radius:14px;padding:12px;background:var(--ei)}
+.ehx-slot-t{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 10px;margin-bottom:10px}
+.ehx-slot-t b{font-weight:700}
+.ehx-slot-t small{color:var(--em);font-size:12px}
+.ehx-slot-n{margin-left:auto;font-size:11.5px;color:var(--em);font-variant-numeric:tabular-nums}
+.ehx-slot-n.ok{color:var(--free)}
+.ehx-slot-e{display:flex;flex-wrap:wrap;gap:6px}
+.ehx-se{display:inline-flex;align-items:center;gap:6px;height:32px;padding:0 11px;border-radius:999px;border:1px dashed rgba(255,255,255,.22);font-size:12.5px;color:var(--text2);background:transparent}
+.ehx-se:hover:not(:disabled){border-color:var(--free);color:var(--text)}
+.ehx-se.on{border:1px solid rgba(212,255,58,.5);background:rgba(212,255,58,.08);color:var(--free)}
+.ehx-se .ic{width:14px;height:14px}
+.ehx-tips{margin-top:12px;font-size:12.5px;color:var(--text2)}
+.ehx-tips summary{cursor:pointer;color:var(--free);font-weight:600}
+.ehx-tips ul{margin:8px 0 0;padding-left:18px;display:grid;gap:6px}
+.ehx-tips b{color:var(--text)}
+.ehx-abemo{width:auto;flex:1 1 150px}
+.ehx-seg{display:inline-flex;border:1px solid var(--el);border-radius:12px;overflow:hidden;height:44px}
+.ehx-seg button{padding:0 12px;font-size:13px;font-weight:600;color:var(--text2);background:var(--ei)}
+.ehx-seg button.on{background:var(--free);color:var(--ink)}
+.ehx-ab{display:flex;flex-direction:column;gap:6px;margin-top:12px}
+.ehx-abrow{display:flex;align-items:center;gap:10px;padding:6px 8px 6px 6px;border-radius:12px;border:1px solid var(--el);background:var(--ei);min-width:0}
+.ehx-abrow b{font-size:13.5px;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ehx-abrow small{margin-left:auto;color:var(--em);font-size:12px;font-variant-numeric:tabular-nums;white-space:nowrap}
+.ehx-abrow .ehx-play{width:36px;height:36px}
+.ehx-abwait{flex:none;width:36px;text-align:center;color:var(--em)}
+.ehx-tag{flex:none;font-size:11px;padding:2px 8px;border-radius:999px;background:rgba(255,255,255,.07);color:var(--text2)}
+.ehx-tag.ok{background:rgba(212,255,58,.12);color:var(--free)}
+.ehx-star{flex:none;width:34px;height:34px;border-radius:10px;display:grid;place-items:center;color:var(--em);background:transparent}
+.ehx-star.fav{color:#ffd54d}
+.ehx-star.fav .ic{fill:currentColor}
 .ehx-file{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:12px;font-size:13px;color:var(--text2)}
 .ehx-file>span{display:flex;align-items:center;gap:8px;min-width:0;white-space:nowrap;overflow:hidden}
 .ehx-file b{overflow:hidden;text-overflow:ellipsis;color:var(--text)}

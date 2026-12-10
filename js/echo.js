@@ -147,13 +147,35 @@ const ex = {
 };
 // реплики из «Монтажа» в «Готовых озвучках» (пользователь 2026-10-09: «чтобы голосовая запись, которую изменяем, переносилась
 // в „Озвучку“ и появлялась в „Готовых озвучках“ с пометкой „из монтажа“») — файлы в базе приложения, не в «Эхо»
-ex.mtl = null;
+ex.mtl = null;   // [{id, kind: 'ex-mtl', blob, text, proj, n, dur, created}]
 // свой голос с микрофона (пользователь 2026-10-22: «хочу иметь возможность загрузить в эхо свой голос»): читаешь вслух текст —
 // запись уходит в «Эхо» как обычный файл, кусок с речью выделяется сам и голос сразу вырезается (без «убрать музыку»: её там нет)
 const EHX_REC_MAX = 30;   // секунд — дальше стоп сам («Эхо» берёт до 30 с)
 const EHX_REC_TEXT = 'Привет! Сегодня я расскажу вам одну короткую историю. Знаете, что в ней самое удивительное? Всё оказалось намного проще, чем я думал. Сначала было непонятно, потом интересно, а в конце — просто смешно. Давайте разберёмся вместе!';
 const exRec = {id: 0, on: false, stream: null, mr: null, ctx: null, parts: [], t0: 0, timer: 0, peak: 0, busy: false};
-const exRecSec = () => exRec.t0 ? Math.floor((performance.now() - exRec.t0) / 1000) : 0;   // [{id, kind: 'ex-mtl', blob, text, proj, n, dur, created}]
+const exRecSec = () => exRec.t0 ? Math.floor((performance.now() - exRec.t0) / 1000) : 0;
+// голоса для рилсов (чат рилсов, 2026-12-10: «живые, выразительные английские голоса») — места «Рилс · …»: у каждого
+// образцы обычной речи и 4 эмоций (тогда эмоция живая, emotion_natural); запись по подсказке — английский текст под эмоцию.
+// Брать только свой голос, голос человека с его согласия или актёра с лицензией на клон; известных людей — никогда
+const EHX_SLOTS = [
+  {name: 'Рилс · Энергичный ведущий', who: 'мужской, бодрый, быстрый', fit: 'acid · pop · y2k · pixel'},
+  {name: 'Рилс · Энергичная ведущая', who: 'женский, бодрый, яркий', fit: 'acid · pop · y2k · pixel'},
+  {name: 'Рилс · Дерзкий', who: 'весёлый, с хитринкой, разговорный', fit: 'pop · y2k'},
+  {name: 'Рилс · Документальный диктор', who: 'ровный, уверенный, как в документалке', fit: 'paper · industrial'},
+  {name: 'Рилс · Трейлер', who: 'низкий, глубокий, неспешный', fit: 'noir · premium'},
+];
+const EHX_SLOT_EMOS = ['neutral', 'excited', 'happy', 'serious', 'calm'];
+// что читать (по-английски, 12–15 с) и как
+const EHX_REC_EN = {
+  neutral: ['обычным голосом, как рассказываешь другу', "Here's something most people never notice. Every day we make hundreds of small choices, and most of them happen on autopilot. Today I'll show you how one tiny change can make your whole week easier."],
+  excited: ['восторженно: громко, быстро, будто сам не веришь, что это работает', "No way, this actually works! I tried it this morning and I still can't believe it. Three minutes, zero dollars, and the result is honestly insane. You have to see this. Watch till the end!"],
+  happy: ['радостно, с улыбкой — тепло, без крика', "Okay, this made my whole day. Everything just clicked, the plan worked, and everyone was smiling from start to finish. It feels so good when the simple things go right. Let me show you how."],
+  serious: ['серьёзно: твёрдо, медленнее, с паузами — как важное предупреждение', "Listen carefully, because this matters. Most people get this wrong, and it costs them time and money every single month. Here are the facts, without the hype. Pay attention to step two."],
+  calm: ['спокойно: мягко, негромко, без спешки', "Take a breath. There's no rush. Let's walk through it slowly, one step at a time. First, we look at what you already have. Then we make one small change, and we let it settle."],
+};
+const EHX_AB_TEXT = 'Stop scrolling. This tiny trick saves you ten hours a week, and it costs nothing.';
+ex.abText ??= EHX_AB_TEXT; ex.abEmo ??= 'excited'; ex.abSpeed ??= 1.1;
+ex.ab = {busy: '', res: {}};   // сравнение на слух: имя голоса → пробная озвучка (в «Готовые озвучки» не попадает)
 async function exMtlLoad() {
   if (ex.mtl) return;
   ex.mtl = ((await DB.all().catch(() => [])) || []).filter(x => x.kind === 'ex-mtl' && x.blob).sort((a, b) => b.created - a.created);
@@ -165,7 +187,8 @@ async function exMtlAdd(line, wav) {
   DB.put(r).catch(() => {});
   return r;
 }
-const exSave = () => ls.set('freefield.echo.ui', {text: ex.text, emo: ex.emo, intensity: ex.intensity, lang: ex.lang, speed: ex.speed, takes: ex.takes, sel: ex.sel});
+const exSave = () => ls.set('freefield.echo.ui', {text: ex.text, emo: ex.emo, intensity: ex.intensity, lang: ex.lang, speed: ex.speed, takes: ex.takes, sel: ex.sel,
+  abText: ex.abText, abEmo: ex.abEmo, abSpeed: ex.abSpeed});
 const exT = s => `${Math.floor((s || 0) / 60)}:${String(Math.floor((s || 0) % 60)).padStart(2, '0')}`;
 const exT1 = s => `${Math.floor(s / 60)}:${(s % 60).toFixed(1).padStart(4, '0')}`;
 const exNum = (x, d = 1) => x.toFixed(d).replace('.', ',');
@@ -275,12 +298,82 @@ function exSrcHTML() {
 function exRecHTML() {
   if (!exRec.mr) return `<div class="ehx-rec"><p class="ehx-empty">⏳ Разреши доступ к микрофону…</p></div>`;
   if (exRec.busy) return `<div class="ehx-rec"><p class="ehx-empty">⏳ Сохраняю запись…</p></div>`;
-  const t = exRecSec();
-  return `<div class="ehx-rec"><div class="ehx-rec-top"><i class="ehx-rec-dot"></i><b id="ehxRecTime" class="${t >= 10 ? 'ok' : ''}">${exT(t)}</b>
-      <small>нужно 10–20 с · стоп сам на ${exT(EHX_REC_MAX)}</small></div>
+  const t = exRecSec(), tg = exRec.for, [how, line] = tg ? EHX_REC_EN[tg.emo] : ['своим обычным голосом, с интонацией', EHX_REC_TEXT];
+  return `<div class="ehx-rec">${tg ? `<p class="ehx-rec-for">${ic('mic')}<b>${esc(tg.name)}</b> · ${EHX_ADJ[tg.emo]}</p>` : ''}<div class="ehx-rec-top"><i class="ehx-rec-dot"></i><b id="ehxRecTime" class="${t >= 10 ? 'ok' : ''}">${exT(t)}</b>
+      <small>нужно 12–15 с · стоп сам на ${exT(EHX_REC_MAX)}</small></div>
     <div class="ehx-rec-lvl"><i id="ehxRecLvl"></i></div>
-    <p class="ehx-rec-text"><small>Прочитай вслух своим обычным голосом, с интонацией:</small>${EHX_REC_TEXT}</p>
+    <p class="ehx-rec-text" ${tg ? 'lang="en"' : ''}><small>Прочитай вслух ${tg ? 'по-английски — ' : ''}${how}:</small>${line}</p>
     <div class="ehx-row"><button class="ehx-btn" data-ehx-rec-stop>${ic('check')}Готово</button><button class="ehx-btn ghost" data-ehx-rec-cancel>${ic('x')}Отмена</button></div></div>`;
+}
+// «Голоса для рилсов»: места «Рилс · …» × эмоции (✓ — есть образец, 🎤 — записать) и сравнение на слух одного текста всеми голосами
+const exIsReel = g => /^рилс\s*·/.test(echoKey(g.name));
+function exReelsHTML() {
+  const groups = exGroups(), byName = new Map(groups.map(g => [echoKey(g.name), g]));
+  const busy = exRec.on || ex.upPct >= 0 || !!ex.cut;
+  const slots = EHX_SLOTS.map((sl, i) => {
+    const g = byName.get(echoKey(sl.name));
+    const chips = EHX_SLOT_EMOS.map(e => {
+      const v = g?.list.find(x => (x.emotion || 'neutral') === e);
+      return v ? `<button class="ehx-se on" data-ehx-play="v:${esc(v.id)}" data-src="${esc(v.url || '')}" title="Послушать образец">${ic('check')}${EHX_ADJ[e]}</button>`
+        : `<button class="ehx-se" data-ehx-slotrec="${i}:${e}" ${busy ? 'disabled' : ''} title="Записать образец — прочитать английский текст ${EHX_ADJ[e]}">${ic('mic')}${EHX_ADJ[e]}</button>`;
+    }).join('');
+    const live = g ? g.list.filter(x => (x.emotion || 'neutral') !== 'neutral').length : 0;
+    return `<div class="ehx-slot"><div class="ehx-slot-t"><b>${esc(sl.name.replace(/^Рилс · /, ''))}</b><small>${esc(sl.who)} · ${esc(sl.fit)}</small>
+      ${g ? `<span class="ehx-slot-n ${live >= 4 ? 'ok' : ''}">живых эмоций: ${live} из 4</span>` : '<span class="ehx-slot-n">пусто</span>'}</div><div class="ehx-slot-e">${chips}</div></div>`;
+  }).join('');
+  const reel = groups.filter(exIsReel), list = reel.length ? reel : groups;
+  const rows = list.map(g => {
+    const t = ex.ab.res[echoKey(g.name)];
+    const tag = t ? (t.emotion === 'neutral' ? '' : t.emotion_natural ? '<span class="ehx-tag ok">живая эмоция</span>' : '<span class="ehx-tag">обработка интонации</span>') : '';
+    return `<div class="ehx-abrow">${t ? `<button class="ehx-play" data-ehx-play="ab:${esc(t.id)}" data-src="${esc(t.mp3)}" title="Слушать">${ic('play')}</button>`
+        : `<span class="ehx-abwait">${ex.ab.busy && ex.ab.now === g.name ? '⏳' : '·'}</span>`}
+      <b>${esc(g.name)}</b>${tag}<small>${t ? exNum(t.duration) + ' с' : ''}</small>
+      <button class="ehx-star ${g.fav ? 'fav' : ''}" data-ehx-vfav="${esc(g.id)}" title="${g.fav ? 'Убрать из избранных' : 'Понравился — в избранные ★'}">${ic('star')}</button></div>`;
+  }).join('');
+  return `<div class="ehx-h"><b class="ehx-n">${ic('mic')}</b><div><h3>Голоса для рилсов</h3><small>Английские голоса «Рилс ·»: запиши образцы по подсказкам и сравни на слух</small></div></div>
+    <div class="ehx-slots">${slots}</div>
+    <details class="ehx-tips"><summary>Как записать, чтобы звучало живо</summary><ul>
+      <li><b>Чей голос:</b> только свой, голос человека, который согласился (лучше письменно), или актёра озвучки с лицензией на клон голоса. Известных людей не клонировать никогда — и «федук» для рилсов не брать.</li>
+      <li><b>Один голос — один человек:</b> все 5 образцов места записывает один и тот же человек на один и тот же микрофон.</li>
+      <li><b>Тишина:</b> комната без эха (шкаф с одеждой — почти студия), микрофон или телефон в 20–30 см, без музыки и шума.</li>
+      <li><b>12–15 секунд:</b> прочитай весь текст, с той эмоцией, что написана. Чем ярче сыграешь, тем выразительнее будет озвучка.</li>
+      <li><b>По-английски:</b> акцент из образца переходит в озвучку — для английских рилсов лучше носитель языка.</li>
+      <li><b>Есть готовая запись?</b> Загрузи её в шаге 1, выдели кусок и сохрани с именем места (например «${esc(EHX_SLOTS[0].name)}») и его эмоцией.</li></ul></details>
+    <div class="ehx-sep"></div>
+    <div class="ehx-lbl"><b>Сравнить на слух</b> — один английский текст ${reel.length ? `всеми голосами «Рилс ·» (${reel.length})` : `всеми голосами (${groups.length}) — голосов «Рилс ·» пока нет`}; лучший отметь ★</div>
+    <textarea class="ehx-in" rows="2" data-ehx-f="abText" lang="en" maxlength="400">${esc(ex.abText)}</textarea>
+    <div class="ehx-row"><select class="ehx-in ehx-abemo" data-ehx-f="abEmo" aria-label="Эмоция">${ECHO_EMO.map(([k]) => `<option value="${k}" ${ex.abEmo === k ? 'selected' : ''}>${echoEmoName(k)}</option>`).join('')}</select>
+      <span class="ehx-seg">${[1, 1.1, 1.2].map(v => `<button class="${+ex.abSpeed === v ? 'on' : ''}" data-ehx-abspeed="${v}" title="Темп">${exNum(v)}×</button>`).join('')}</span>
+      <button class="ehx-btn" data-ehx-ab ${ex.ab.busy || !list.length ? 'disabled' : ''}>${ex.ab.busy ? '⏳ ' + esc(ex.ab.busy) : ic('play') + 'Озвучить всеми'}</button></div>
+    <div class="ehx-ab">${rows}</div>`;
+}
+// запись образца для места «Рилс ·»: шаг 1 освобождаем под запись и показываем панель с текстом
+function exSlotRec(i, emo) {
+  const sl = EHX_SLOTS[i];
+  if (!sl || !EHX_REC_EN[emo]) return;
+  if (exNow === 'seg') exAud.pause();
+  ex.up = null;
+  exRecStart({name: sl.name, emo});
+  $('#ehxSrc')?.scrollIntoView({block: 'start', behavior: 'smooth'});
+}
+// сравнение: один текст по очереди каждым голосом (видеокарта одна) — пробные озвучки «Эхо» не кладёт в «Готовые озвучки»
+async function exAB() {
+  if (ex.ab.busy) return;
+  const text = String(ex.abText || '').trim();
+  if (!text) return toast('Впиши английский текст для сравнения', {type: 'err'});
+  const groups = exGroups(), reel = groups.filter(exIsReel), list = reel.length ? reel : groups;
+  ex.ab.res = {};
+  let n = 0, fail = 0;
+  for (const g of list) {
+    ex.ab.busy = `${++n} из ${list.length}`; ex.ab.now = g.name; exRender('reels');
+    try {
+      const r = await echoJob(await echoApi('/speak', {voice: g.name, text, language: 'english', emotion: ex.abEmo, intensity: 0.7, speed: +ex.abSpeed, takes: 1, temp: true}));
+      if (r?.[0]) ex.ab.res[echoKey(g.name)] = r[0];
+    } catch (e) { fail++; if (fail === 1) toast(`«${g.name}»: ${e.message}`, {type: 'err'}); }
+  }
+  ex.ab.busy = ''; ex.ab.now = '';
+  exRender('reels');
+  toast(fail ? `Готово, не получилось: ${fail}` : 'Готово — послушай и отметь ★ лучшие голоса', {type: fail ? 'err' : 'ok'});
 }
 // отрезок без перерисовки: рамка, подписи, кнопка
 function exSelShow() {
@@ -371,11 +464,11 @@ function exRender(part) {
   if (!box.querySelector('.ehx')) box.innerHTML = `<div class="ehx">
     <header class="ehx-top"><span class="ehx-logo">${EHX_BARS}</span><div><h2>Эх<span>о</span></h2><small>озвучка голосом из видео</small></div><span class="ehx-pill" id="ehxPill"></span></header>
     <div id="ehxState"></div><div id="ehxLine"></div>
-    <div class="ehx-grid"><div class="ehx-col"><section class="ehx-card" id="ehxSrc"></section><section class="ehx-card" id="ehxVoice"></section><section class="ehx-card" id="ehxSpeak"></section></div>
+    <div class="ehx-grid"><div class="ehx-col"><section class="ehx-card" id="ehxSrc"></section><section class="ehx-card" id="ehxVoice"></section><section class="ehx-card" id="ehxSpeak"></section><section class="ehx-card" id="ehxReels"></section></div>
       <aside class="ehx-card ehx-side" id="ehxTakes"></aside></div>
     <p class="ehx-foot">Всё работает на вашем компьютере и бесплатно — файлы никуда не отправляются. Клонируй только свой голос или голос человека, который на это согласился.</p></div>`;
   const fo = document.activeElement?.closest?.('#echoWork [data-ehx-f]'), key = fo?.dataset.ehxF, sel = fo && 'selectionStart' in fo ? [fo.selectionStart, fo.selectionEnd] : null;
-  const parts = {src: ['#ehxSrc', exSrcHTML], voice: ['#ehxVoice', exVoiceHTML], speak: ['#ehxSpeak', exSpeakHTML], takes: ['#ehxTakes', exTakesHTML]};
+  const parts = {src: ['#ehxSrc', exSrcHTML], voice: ['#ehxVoice', exVoiceHTML], speak: ['#ehxSpeak', exSpeakHTML], takes: ['#ehxTakes', exTakesHTML], reels: ['#ehxReels', exReelsHTML]};
   for (const [k, [id, fn]] of Object.entries(parts)) if (!part || part === k) box.querySelector(id).innerHTML = fn();
   $('#ehxPill').innerHTML = exPill();
   $('#ehxState').innerHTML = eh.state === 'ok' ? '' : echoStatusHTML();
@@ -482,8 +575,9 @@ async function exAddToMontage(t, btn) {
 }
 
 // загрузить ролик в «Эхо» (с ходом загрузки — видео с телефона бывают большими)
-async function exUpload(file, own = false) {
+async function exUpload(file, own = false, target = null) {
   if (!file || ex.upPct >= 0) return;
+  ex.recFor = target;   // запись для места «Рилс ·»: имя и эмоция подставятся сами
   if (!(await hubReady())) return toast('Нет связи с программой Freefield на компьютере', {type: 'err'});
   ex.upPct = 0; ex.upName = file.name || ''; exRender('src');
   try {
@@ -517,8 +611,9 @@ function exSpeechSpan(u) {
   const a = Math.max(0, i / n * D - 0.25), b = Math.min(D, (j + 1) / n * D + 0.3);
   return [a, Math.min(b, a + EHX_REC_MAX)];
 }
-async function exRecStart() {
+async function exRecStart(target = null) {
   if (exRec.on || ex.upPct >= 0) return;
+  exRec.for = target;   // {name, emo} — запись для места «Рилс ·»
   // микрофон браузер даёт только по https и на этом компьютере; по Wi-Fi-ссылке (http) — диктофон телефона через выбор файла
   if (!navigator.mediaDevices?.getUserMedia || !window.MediaRecorder) {
     toast(window.isSecureContext ? 'Этот браузер не записывает звук — запиши диктофоном и выбери запись' : 'Здесь браузер не даёт микрофон — запиши диктофоном телефона и выбери запись', {ms: 8000});
@@ -578,16 +673,16 @@ function exRecCancel(rerender = true) {
   try { if (exRec.mr && exRec.mr.state !== 'inactive') exRec.mr.stop(); } catch {}
   exRec.stream?.getTracks().forEach(t => t.stop());
   exRec.ctx?.close?.().catch(() => {});
-  Object.assign(exRec, {on: false, stream: null, mr: null, ctx: null, parts: [], t0: 0, busy: false});
+  Object.assign(exRec, {on: false, stream: null, mr: null, ctx: null, parts: [], t0: 0, busy: false, for: null});
   if (rerender) exRender('src');
 }
 async function exRecDone(id, blob) {
   if (exRec.id !== id) return;
-  const quiet = exRec.peak < 0.01;
+  const quiet = exRec.peak < 0.01, target = exRec.for;
   exRecCancel(false);   // микрофон отпускаем сразу — значок записи в браузере гаснет
   if (quiet || !blob.size) { exRender('src'); return toast('Запись очень тихая — говори громче или ближе к микрофону и запиши ещё раз', {type: 'err', ms: 8000}); }
   const ext = /mp4/.test(blob.type) ? 'm4a' : /ogg/.test(blob.type) ? 'ogg' : 'webm';
-  await exUpload(new File([blob], `мой голос.${ext}`, {type: blob.type || 'audio/webm'}), true);
+  await exUpload(new File([blob], `${target ? target.name.replace(/[^\p{L}\p{N} ]+/gu, '').trim() : 'мой голос'}.${ext}`, {type: blob.type || 'audio/webm'}), true, target);
 }
 // вырезать голос из отрезка → карточка «Голос» (текст «Эхо» распознаёт само)
 async function exCut() {
@@ -596,11 +691,12 @@ async function exCut() {
   ex.cut = 'Ставлю в очередь…'; exSelShow();
   try {
     const v = await echoJob(await echoApi('/voice', {upload_id: u.id, start: +ex.a.toFixed(2), end: +ex.b.toFixed(2), clean: ex.clean}), (m, p) => { ex.cut = exProg(m, p); exSelShow(); });
-    Object.assign(ex, {voice: v, vText: v.text || '', vName: v.saved ? v.name || '' : ex.own ? 'Мой голос' : '', vEmo: v.emotion || 'neutral'});
+    const tg = ex.recFor;
+    Object.assign(ex, {voice: v, vText: v.text || '', vName: tg ? tg.name : v.saved ? v.name || '' : ex.own ? 'Мой голос' : '', vEmo: tg ? tg.emo : v.emotion || 'neutral'});
     ex.cut = '';
     exRender();
     $('#ehxVoice')?.scrollIntoView({block: 'start', behavior: 'smooth'});
-    toast('Голос вырезан — проверь текст, впиши имя и сохрани', {type: 'ok', ms: 7000});
+    toast(tg ? `Голос вырезан — послушай и нажми «Сохранить»: станет образцом «${tg.name}» · ${EHX_ADJ[tg.emo]}` : 'Голос вырезан — проверь текст, впиши имя и сохрани', {type: 'ok', ms: 8000});
   } catch (e) { ex.cut = ''; exSelShow(); toast('Голос не вырезан: ' + e.message, {type: 'err', ms: 9000}); }
 }
 async function exVoices() { eh.voices = await echoApi('/voices').catch(() => eh.voices); eh.at = Date.now(); }
@@ -615,6 +711,7 @@ async function exSaveVoice() {
     ex.sel = name; exSave();
     await exVoices();
     toast(`🎙 Голос «${name}» сохранён`, {type: 'ok'});
+    if (ex.recFor) { ex.recFor = null; $('#ehxReels')?.scrollIntoView({block: 'start', behavior: 'smooth'}); }
   } catch (e) { toast('Не сохранилось: ' + e.message, {type: 'err'}); }
   ex.saving = false;
   echoShow();
@@ -686,6 +783,9 @@ function exSelDown(e) {
     if ('ehxRec' in d) return exRecStart();
     if ('ehxRecStop' in d) return exRecStop();
     if ('ehxRecCancel' in d) return exRecCancel();
+    if (d.ehxSlotrec) { const [i, e] = d.ehxSlotrec.split(':'); return exSlotRec(+i, e); }
+    if ('ehxAb' in d) return exAB();
+    if (d.ehxAbspeed) { ex.abSpeed = +d.ehxAbspeed; exSave(); return exRender('reels'); }
     if ('ehxNew' in d) { if (exNow === 'seg') exAud.pause(); ex.up = null; return exRender('src'); }
     if ('ehxClean' in d) { ex.clean = !ex.clean; return exRender('src'); }
     if ('ehxCut' in d) return exCut();
@@ -694,7 +794,8 @@ function exSelDown(e) {
     if (d.ehxVfav) {
       const g = exGroups().find(x => x.id === d.ehxVfav);
       try { await echoApi(`/voices/${encodeURIComponent(d.ehxVfav)}/favorite`, {favorite: !g?.fav}); await exVoices(); } catch (er) { toast(er.message, {type: 'err'}); }
-      return exRender('voice');
+      exRender('voice');
+      return exRender('reels');
     }
     if (d.ehxVdel) {
       const g = exGroups().find(x => echoKey(x.name) === echoKey(d.ehxVdel));
@@ -739,7 +840,7 @@ function exSelDown(e) {
     if (!f) return;
     const k = f.dataset.ehxF;
     ex[k] = ['intensity', 'speed'].includes(k) ? +f.value : f.value;
-    if (['text', 'intensity', 'lang', 'speed'].includes(k)) exSave();
+    if (['text', 'intensity', 'lang', 'speed', 'abText', 'abEmo'].includes(k)) exSave();
     if (k === 'text' || k === 'speed') $('#ehxCount').textContent = exCount();
     if (k === 'speed') $('#ehxSpeed').textContent = exNum(ex.speed) + '×';
     if (k === 'intensity') $('#ehxInt').textContent = Math.round(ex.intensity * 100) + '%';
