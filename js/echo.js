@@ -189,7 +189,7 @@ const EHX_DESIGN_PRESETS = [
   ['Мультяшный', 'A high-pitched, squeaky cartoon character voice, hyperactive, playful and silly, talking very fast.'],
 ];
 const EHX_DESIGN_LANGS = [['english', 'English'], ['russian', 'Русский'], ['german', 'Deutsch'], ['french', 'Français'], ['spanish', 'Español'], ['italian', 'Italiano']];
-ex.dDesc ??= EHX_DESIGN_PRESETS[0][1]; ex.dEmo ??= 'neutral'; ex.dLang ??= 'english'; ex.dN ??= 2; ex.dText ??= '';
+ex.dDesc ??= EHX_DESIGN_PRESETS[0][1]; ex.dEmo ??= 'neutral'; ex.dLang ??= 'english'; ex.dN ??= 2; ex.dText ??= ''; ex.dSpeed ??= 1;
 ex.design = {busy: '', res: []};   // сравнение на слух: имя голоса → пробная озвучка (в «Готовые озвучки» не попадает)
 async function exMtlLoad() {
   if (ex.mtl) return;
@@ -203,7 +203,7 @@ async function exMtlAdd(line, wav) {
   return r;
 }
 const exSave = () => ls.set('freefield.echo.ui', {text: ex.text, emo: ex.emo, intensity: ex.intensity, lang: ex.lang, speed: ex.speed, takes: ex.takes, sel: ex.sel,
-  abText: ex.abText, abEmo: ex.abEmo, abSpeed: ex.abSpeed, dDesc: ex.dDesc, dEmo: ex.dEmo, dLang: ex.dLang, dN: ex.dN, dText: ex.dText});
+  abText: ex.abText, abEmo: ex.abEmo, abSpeed: ex.abSpeed, dDesc: ex.dDesc, dEmo: ex.dEmo, dLang: ex.dLang, dN: ex.dN, dText: ex.dText, dSpeed: ex.dSpeed});
 const exT = s => `${Math.floor((s || 0) / 60)}:${String(Math.floor((s || 0) % 60)).padStart(2, '0')}`;
 const exT1 = s => `${Math.floor(s / 60)}:${(s % 60).toFixed(1).padStart(4, '0')}`;
 const exNum = (x, d = 1) => x.toFixed(d).replace('.', ',');
@@ -363,7 +363,7 @@ function exReelsHTML() {
     <div class="ehx-lbl"><b>Сравнить на слух</b> — один английский текст ${reel.length ? `всеми голосами «Рилс ·» (${reel.length})` : `всеми голосами (${groups.length}) — голосов «Рилс ·» пока нет`}; лучший отметь ★</div>
     <textarea class="ehx-in" rows="2" data-ehx-f="abText" lang="en" maxlength="400">${esc(ex.abText)}</textarea>
     <div class="ehx-row"><select class="ehx-in ehx-abemo" data-ehx-f="abEmo" aria-label="Эмоция">${ECHO_EMO.map(([k]) => `<option value="${k}" ${ex.abEmo === k ? 'selected' : ''}>${echoEmoName(k)}</option>`).join('')}</select>
-      <span class="ehx-seg">${[1, 1.1, 1.2].map(v => `<button class="${+ex.abSpeed === v ? 'on' : ''}" data-ehx-abspeed="${v}" title="Темп">${exNum(v)}×</button>`).join('')}</span>
+      <span class="ehx-tempo" title="Темп"><input type="range" min="0.7" max="1.4" step="0.05" value="${ex.abSpeed}" data-ehx-f="abSpeed" aria-label="Темп"><b id="ehxAbSpeed">${exNum(+ex.abSpeed)}×</b></span>
       <button class="ehx-btn" data-ehx-ab ${ex.ab.busy || !list.length ? 'disabled' : ''}>${ex.ab.busy ? '⏳ ' + esc(ex.ab.busy) : ic('play') + 'Озвучить всеми'}</button></div>
     <div class="ehx-ab">${rows}</div>`;
 }
@@ -381,6 +381,7 @@ function exDesignHTML() {
     <div class="ehx-row"><select class="ehx-in ehx-abemo" data-ehx-f="dEmo" aria-label="Эмоция">${EHX_SLOT_EMOS.concat('sad').map(k => `<option value="${k}" ${ex.dEmo === k ? 'selected' : ''}>Эмоция: ${EHX_ADJ[k]}</option>`).join('')}</select>
       <select class="ehx-in ehx-abemo" data-ehx-f="dLang" aria-label="Язык образца">${EHX_DESIGN_LANGS.map(([k, t]) => `<option value="${k}" ${ex.dLang === k ? 'selected' : ''}>${t}</option>`).join('')}</select>
       <span class="ehx-seg" title="Сколько вариантов">${[1, 2, 3].map(v => `<button class="${+ex.dN === v ? 'on' : ''}" data-ehx-dn="${v}">×${v}</button>`).join('')}</span></div>
+    <div class="ehx-row"><span class="ehx-lbl" style="margin:0">Скорость речи</span><span class="ehx-tempo" title="С какой скоростью голос говорит от природы — озвучка этим голосом её унаследует"><input type="range" min="0.7" max="1.4" step="0.05" value="${ex.dSpeed}" data-ehx-f="dSpeed" aria-label="Скорость речи"><b id="ehxDSpeed">${exNum(+ex.dSpeed)}×</b></span></div>
     <details class="ehx-tips"><summary>Что голос прочитает</summary><textarea class="ehx-in" rows="2" data-ehx-f="dText" maxlength="400" placeholder="Пусто — фраза под эмоцию (англ. или рус.), 12–15 с">${esc(ex.dText)}</textarea></details>
     <div class="ehx-row"><button class="ehx-btn" data-ehx-design ${busy ? 'disabled' : ''}>${busy ? '⏳ ' + esc(d.busy) : ic('wand') + 'Придумать'}</button>
       <small class="ehx-note" style="margin:0">Первый раз модель грузится 1–3 минуты; пока она в памяти, первая обычная озвучка после ждёт ~30 с.</small></div>
@@ -392,7 +393,7 @@ async function exDesign() {
   if (String(ex.dDesc || '').trim().length < 10) return toast('Опиши голос подробнее — или выбери готовое описание', {type: 'err'});
   ex.design.busy = 'Ставлю в очередь…'; ex.design.res = []; exRender('design');
   try {
-    const res = await echoJob(await echoApi('/design', {description: ex.dDesc, emotion: ex.dEmo, language: ex.dLang, variants: +ex.dN, text: ex.dText || null}),
+    const res = await echoJob(await echoApi('/design', {description: ex.dDesc, emotion: ex.dEmo, language: ex.dLang, variants: +ex.dN, speed: +ex.dSpeed, text: ex.dText || null}),
       (m, p) => { ex.design.busy = exProg(m, p); const b = $('#echoWork [data-ehx-design]'); if (b) b.textContent = '⏳ ' + ex.design.busy; });
     ex.design.res = res || [];
     toast('Голос придуман — послушай варианты и возьми лучший', {type: 'ok'});
@@ -475,7 +476,7 @@ function exSpeakHTML() {
     ${own ? '' : `<div class="ehx-lbl spread"><b>Сила эмоции</b><span id="ehxInt">${Math.round(ex.intensity * 100)}%</span></div>
       <input type="range" class="ehx-range" min="0.2" max="1" step="0.05" value="${ex.intensity}" data-ehx-f="intensity" aria-label="Сила эмоции">`}
     <div class="ehx-opts"><label><span>Язык</span><select class="ehx-in" data-ehx-f="lang">${langs.map(([id, name]) => `<option value="${esc(id)}" ${ex.lang === id ? 'selected' : ''}>${esc(name)}</option>`).join('')}</select></label>
-      <label><span>Темп</span><span class="ehx-tempo"><input type="range" min="0.8" max="1.3" step="0.05" value="${ex.speed}" data-ehx-f="speed" aria-label="Темп"><b id="ehxSpeed">${exNum(ex.speed)}×</b></span></label>
+      <label><span>Темп</span><span class="ehx-tempo"><input type="range" min="0.7" max="1.4" step="0.05" value="${ex.speed}" data-ehx-f="speed" aria-label="Темп"><b id="ehxSpeed">${exNum(ex.speed)}×</b></span></label>
       <label><span>Вариантов</span><span class="ehx-seg">${[1, 2, 3].map(k => `<button class="${ex.takes === k ? 'on' : ''}" data-ehx-takes="${k}">${k}</button>`).join('')}</span></label></div>
     <button class="ehx-btn go" id="ehxGo" data-ehx-speak></button>`;
 }
@@ -909,8 +910,10 @@ function exSelDown(e) {
     const f = e.target.closest('[data-ehx-f]');
     if (!f) return;
     const k = f.dataset.ehxF;
-    ex[k] = ['intensity', 'speed'].includes(k) ? +f.value : f.value;
-    if (['text', 'intensity', 'lang', 'speed', 'abText', 'abEmo', 'dDesc', 'dEmo', 'dLang', 'dText'].includes(k)) exSave();
+    ex[k] = ['intensity', 'speed', 'dSpeed', 'abSpeed'].includes(k) ? +f.value : f.value;
+    if (k === 'dSpeed') $('#ehxDSpeed').textContent = exNum(ex.dSpeed) + '×';
+    if (k === 'abSpeed') $('#ehxAbSpeed').textContent = exNum(ex.abSpeed) + '×';
+    if (['text', 'intensity', 'lang', 'speed', 'abText', 'abEmo', 'abSpeed', 'dDesc', 'dEmo', 'dLang', 'dText', 'dSpeed'].includes(k)) exSave();
     if (k === 'text' || k === 'speed') $('#ehxCount').textContent = exCount();
     if (k === 'speed') $('#ehxSpeed').textContent = exNum(ex.speed) + '×';
     if (k === 'intensity') $('#ehxInt').textContent = Math.round(ex.intensity * 100) + '%';
