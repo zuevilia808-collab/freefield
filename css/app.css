@@ -622,9 +622,6 @@ body[data-cm=voice] .gen-row,body[data-cm=voice] .model-line{display:none}
 .ehx-tips ul{margin:8px 0 0;padding-left:18px;display:grid;gap:6px}
 .ehx-tips b{color:var(--text)}
 .ehx-abemo{width:auto;flex:1 1 150px}
-.ehx-seg{display:inline-flex;border:1px solid var(--el);border-radius:12px;overflow:hidden;height:44px}
-.ehx-seg button{padding:0 12px;font-size:13px;font-weight:600;color:var(--text2);background:var(--ei)}
-.ehx-seg button.on{background:var(--free);color:var(--ink)}
 .ehx-ab{display:flex;flex-direction:column;gap:6px;margin-top:12px}
 .ehx-abrow{display:flex;align-items:center;gap:10px;padding:6px 8px 6px 6px;border-radius:12px;border:1px solid var(--el);background:var(--ei);min-width:0}
 .ehx-abrow b{font-size:13.5px;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
@@ -1576,3 +1573,13 @@ body[data-cm=trends] .only-trends{display:block}
 .tr-row select[data-tr-f=quality]{width:auto;min-width:140px}
 .tr-go{width:100%;margin-top:10px}
 .ehx-note .ic{width:13px;height:13px;vertical-align:-2px}
+/* «Эхо»: вкладки «Озвучить / Новый голос / Сравнить» — видно только своё */
+.ehx-tabbar{margin:-6px 0 18px}
+.ehx-tabbar button{height:38px;padding:0 16px;font-size:14px}
+.ehx [data-tab]{display:none}
+.ehx[data-tab="speak"] [data-tab="speak"],.ehx[data-tab="new"] [data-tab="new"],.ehx[data-tab="compare"] [data-tab="compare"]{display:block}
+.ehx[data-tab="new"] #ehxNewSeg{display:inline-flex}
+.ehx[data-new="src"] [data-new="design"],.ehx[data-new="design"] [data-new="src"]{display:none!important}
+.ehx #ehxVoice:empty{display:none!important}
+.ehx[data-tab="new"] .ehx-grid,.ehx[data-tab="compare"] .ehx-grid{grid-template-columns:minmax(0,1fr)}
+.ehx[data-tab="new"] .ehx-side,.ehx[data-tab="compare"] .ehx-side{display:none}

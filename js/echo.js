@@ -176,6 +176,7 @@ const EHX_REC_EN = {
 const EHX_AB_TEXT = 'Stop scrolling. This tiny trick saves you ten hours a week, and it costs nothing.';
 ex.abText ??= EHX_AB_TEXT; ex.abEmo ??= 'excited'; ex.abSpeed ??= 1.1;
 ex.ab = {busy: '', res: {}};
+ex.tab ??= 'speak'; ex.newSrc ??= 'src';   // вкладка «Эхо» и способ нового голоса: src — видео/запись, design — придумать
 // «Придумать голос» (пользователь 2026-12-10: «хочу сам разные голоса генерировать локальной моделью… вручную попробовать»):
 // модель Qwen3-TTS VoiceDesign в «Эхо» создаёт новый голос по описанию — не клон реального человека. Описание лучше по-английски
 const EHX_DESIGN_PRESETS = [
@@ -203,7 +204,7 @@ async function exMtlAdd(line, wav) {
   return r;
 }
 const exSave = () => ls.set('freefield.echo.ui', {text: ex.text, emo: ex.emo, intensity: ex.intensity, lang: ex.lang, speed: ex.speed, takes: ex.takes, sel: ex.sel,
-  abText: ex.abText, abEmo: ex.abEmo, abSpeed: ex.abSpeed, dDesc: ex.dDesc, dEmo: ex.dEmo, dLang: ex.dLang, dN: ex.dN, dText: ex.dText, dSpeed: ex.dSpeed});
+  abText: ex.abText, abEmo: ex.abEmo, abSpeed: ex.abSpeed, tab: ex.tab, newSrc: ex.newSrc, dDesc: ex.dDesc, dEmo: ex.dEmo, dLang: ex.dLang, dN: ex.dN, dText: ex.dText, dSpeed: ex.dSpeed});
 const exT = s => `${Math.floor((s || 0) / 60)}:${String(Math.floor((s || 0) % 60)).padStart(2, '0')}`;
 const exT1 = s => `${Math.floor(s / 60)}:${(s % 60).toFixed(1).padStart(4, '0')}`;
 const exNum = (x, d = 1) => x.toFixed(d).replace('.', ',');
@@ -285,12 +286,12 @@ exAud.addEventListener('timeupdate', () => {
   if (exNow === 'seg') { const s = $('#ehxSel'); if (s && ex.up?.duration) s.style.setProperty('--t', (exAud.currentTime / ex.up.duration * 100) + '%'); }
 });
 
-function exHead(n, t, sub) {
-  return `<div class="ehx-h"><b class="ehx-n ${exStep() === n ? 'on' : ''}">${n}</b><div><h3>${t}</h3><small>${sub}</small></div></div>`;
+function exHead(icon, t, sub) {
+  return `<div class="ehx-h"><b class="ehx-n">${ic(icon)}</b><div><h3>${t}</h3>${sub ? `<small>${sub}</small>` : ''}</div></div>`;
 }
 // 1. Видео с голосом: загрузить ролик (или звук) и выделить кусок, где человек говорит
 function exSrcHTML() {
-  const head = exHead(1, 'Видео с голосом', 'Загрузи ролик или запиши свой голос и выдели кусок, где человек говорит');
+  const head = exHead('video', 'Голос из видео или записи', 'Загрузи ролик или запиши себя и выдели кусок, где человек говорит');
   const busy = ex.upPct >= 0;
   if (!ex.up && exRec.on) return head + exRecHTML();
   if (!ex.up) return head + `<label class="ehx-drop" id="ehxDrop"><input type="file" id="ehxFile" accept="video/*,audio/*,.mkv,.mov,.mp3,.wav,.m4a" hidden ${busy ? 'disabled' : ''}>
@@ -323,23 +324,7 @@ function exRecHTML() {
 // «Голоса для рилсов»: места «Рилс · …» × эмоции (✓ — есть образец, 🎤 — записать) и сравнение на слух одного текста всеми голосами
 const exIsReel = g => /^рилс\s*·/.test(echoKey(g.name));
 function exReelsHTML() {
-  const groups = exGroups(), byName = new Map(groups.map(g => [echoKey(g.name), g]));
-  const busy = exRec.on || ex.upPct >= 0 || !!ex.cut;
-  const slots = EHX_SLOTS.map((sl, i) => {
-    const g = byName.get(echoKey(sl.name));
-    const chips = EHX_SLOT_EMOS.map(e => {
-      const v = exSlotSample(g, e);
-      return v ? `<span class="ehx-se-w"><button class="ehx-se on ${v.synthetic ? 'synth' : ''}" data-ehx-play="v:${esc(v.id)}" data-src="${esc(v.url || '')}" title="${v.synthetic ? 'Синтетический образец — послушать' : 'Послушать образец'}">${ic('check')}${EHX_ADJ[e]}</button>${v.synthetic
-        ? `<button class="ehx-se-re" data-ehx-slotrec="${i}:${e}" ${busy ? 'disabled' : ''} title="Заменить своей записью (синтетический образец удалится)">${ic('mic')}</button>` : ''}</span>`
-        : `<button class="ehx-se" data-ehx-slotrec="${i}:${e}" ${busy ? 'disabled' : ''} title="Записать образец — прочитать английский текст ${EHX_ADJ[e]}">${ic('mic')}${EHX_ADJ[e]}</button>`;
-    }).join('');
-    const live = new Set(g ? g.list.map(x => x.emotion || 'neutral').filter(e => e !== 'neutral') : []).size;
-    const synth = g?.list.some(x => x.synthetic);
-    return `<div class="ehx-slot"><div class="ehx-slot-t"><b>${esc(sl.name.replace(/^Рилс · /, ''))}</b><small>${esc(sl.who)} · ${esc(sl.fit)}</small>
-      ${g ? `<span class="ehx-slot-n ${live >= 4 ? 'ok' : ''}">живых эмоций: ${Math.min(live, 4)} из 4</span>` : '<span class="ehx-slot-n">пусто</span>'}</div>
-      ${synth ? `<p class="ehx-synth">${ic('mic')}Синтетический голос (нейросеть, не реальный человек) — любую эмоцию можно заменить своей записью кнопкой ${ic('mic')}. Меняешь голос — замени все 5, иначе в разных эмоциях будут разные люди.</p>` : ''}
-      <div class="ehx-slot-e">${chips}</div></div>`;
-  }).join('');
+  const groups = exGroups();
   const reel = groups.filter(exIsReel), list = reel.length ? reel : groups;
   const rows = list.map(g => {
     const t = ex.ab.res[echoKey(g.name)];
@@ -349,25 +334,13 @@ function exReelsHTML() {
       <b>${esc(g.name)}</b>${tag}<small>${t ? exNum(t.duration) + ' с' : ''}</small>
       <button class="ehx-star ${g.fav ? 'fav' : ''}" data-ehx-vfav="${esc(g.id)}" title="${g.fav ? 'Убрать из избранных' : 'Понравился — в избранные ★'}">${ic('star')}</button></div>`;
   }).join('');
-  return `<div class="ehx-h"><b class="ehx-n">${ic('mic')}</b><div><h3>Голоса для рилсов</h3><small>Английские голоса «Рилс ·»: запиши образцы по подсказкам и сравни на слух</small></div></div>
-    <p class="ehx-note" style="margin:0 0 10px">${ic('check')} — послушать эмоцию · ${ic('mic')} — записать её своим голосом с микрофона (по желанию). Готовый голос — в «Сравнить на слух» ниже.</p>
-    <div class="ehx-slots">${slots}</div>
-    <details class="ehx-tips"><summary>Как записать, чтобы звучало живо</summary><ul>
-      <li><b>Чей голос:</b> только свой, голос человека, который согласился (лучше письменно), или актёра озвучки с лицензией на клон голоса. Известных людей не клонировать никогда — и «федук» для рилсов не брать.</li>
-      <li><b>Один голос — один человек:</b> все 5 образцов места записывает один и тот же человек на один и тот же микрофон.</li>
-      <li><b>Тишина:</b> комната без эха (шкаф с одеждой — почти студия), микрофон или телефон в 20–30 см, без музыки и шума.</li>
-      <li><b>12–15 секунд:</b> прочитай весь текст, с той эмоцией, что написана. Чем ярче сыграешь, тем выразительнее будет озвучка.</li>
-      <li><b>По-английски:</b> акцент из образца переходит в озвучку — для английских рилсов лучше носитель языка.</li>
-      <li><b>Есть готовая запись?</b> Загрузи её в шаге 1, выдели кусок и сохрани с именем места (например «${esc(EHX_SLOTS[0].name)}») и его эмоцией.</li></ul></details>
-    <div class="ehx-sep"></div>
-    <div class="ehx-lbl"><b>Сравнить на слух</b> — один английский текст ${reel.length ? `всеми голосами «Рилс ·» (${reel.length})` : `всеми голосами (${groups.length}) — голосов «Рилс ·» пока нет`}; лучший отметь ★</div>
+  return `<div class="ehx-h"><b class="ehx-n">${ic('volume')}</b><div><h3>Сравнить голоса на слух</h3><small>Один текст ${reel.length ? `всеми голосами «Рилс ·» (${reel.length})` : `всеми голосами (${groups.length})`} — понравившиеся отметь ★</small></div></div>
     <textarea class="ehx-in" rows="2" data-ehx-f="abText" lang="en" maxlength="400">${esc(ex.abText)}</textarea>
     <div class="ehx-row"><select class="ehx-in ehx-abemo" data-ehx-f="abEmo" aria-label="Эмоция">${ECHO_EMO.map(([k]) => `<option value="${k}" ${ex.abEmo === k ? 'selected' : ''}>${echoEmoName(k)}</option>`).join('')}</select>
       <span class="ehx-tempo" title="Темп"><input type="range" min="0.7" max="1.4" step="0.05" value="${ex.abSpeed}" data-ehx-f="abSpeed" aria-label="Темп"><b id="ehxAbSpeed">${exNum(+ex.abSpeed)}×</b></span>
       <button class="ehx-btn" data-ehx-ab ${ex.ab.busy || !list.length ? 'disabled' : ''}>${ex.ab.busy ? '⏳ ' + esc(ex.ab.busy) : ic('play') + 'Озвучить всеми'}</button></div>
     <div class="ehx-ab">${rows}</div>`;
 }
-const exSlotSample = (g, e) => g?.list.filter(x => (x.emotion || 'neutral') === e).sort((a, b) => (!!a.synthetic - !!b.synthetic) || (b.created || 0) - (a.created || 0))[0];
 // «Придумать голос»: описание → варианты (▶ послушать) → «Взять» → шаг 2 «Голос» (имя, эмоция, сохранить)
 function exDesignHTML() {
   const d = ex.design, busy = !!d.busy;
@@ -442,7 +415,7 @@ function exSelShow() {
 }
 // 2. Голос: образец, что звучит, имя, эмоция, сохранить; «Мои голоса»
 function exVoiceHTML() {
-  const head = exHead(2, 'Голос', 'Проверь, что получилось, и сохрани голос, чтобы не вырезать его снова');
+  const head = exHead('check', 'Сохранить голос', 'Послушай, поправь текст образца, дай имя');
   const v = ex.voice, groups = exGroups();
   const body = ex.mtv ? `<p class="ehx-empty">⏳ ${esc(ex.mtv)}</p>` : v ? `<div class="ehx-player"><button class="ehx-play" data-ehx-play="v:${esc(v.id)}" data-src="${esc(v.url || '')}">${ic('play')}</button>
       ${exWave('v:' + v.id, v.url, 120)}<small>${esc(ex.vName.trim() || v.name || 'новый голос')} · ${exT(v.duration)}</small></div>
@@ -452,19 +425,25 @@ function exVoiceHTML() {
       <select class="ehx-in" data-ehx-f="vEmo" aria-label="Как человек говорит в этом отрезке">${ECHO_EMO.map(([k]) => `<option value="${k}" ${ex.vEmo === k ? 'selected' : ''}>Эмоция: ${EHX_ADJ[k]}</option>`).join('')}</select>
       <span id="ehxSaveBox">${exSaveBtn()}</span></div>
     <p class="ehx-note">Чтобы эмоция звучала живо, сохрани ещё отрезки <b>с тем же именем</b>, где человек говорит радостно, грустно и т.д., и укажи их эмоцию.</p>`
-    : `<p class="ehx-empty">Вырежи голос из видео выше — или выбери сохранённый ниже.</p>`;
-  return head + body + (groups.length ? `${v ? '<div class="ehx-sep"></div>' : ''}<div class="ehx-lbl">Мои голоса</div>
+    : '';
+  return body ? head + body : '';
+}
+// «Озвучить»: каким голосом — «Мои голоса» (★ избранные первыми)
+function exPickHTML() {
+  const groups = exGroups().sort((a, b) => (b.fav - a.fav));
+  if (!groups.length) return `<div class="ehx-h"><b class="ehx-n">${ic('mic')}</b><div><h3>Голос</h3><small>Голосов пока нет — сделай во вкладке «Новый голос»</small></div></div>`;
+  return `<div class="ehx-h"><b class="ehx-n">${ic('mic')}</b><div><h3>Голос</h3></div></div>
     <div class="ehx-chips">${groups.map(g => `<span class="ehx-chip ${echoKey(g.name) === echoKey(ex.sel) ? 'on' : ''}">
       <button class="${g.fav ? 'fav' : ''}" data-ehx-vfav="${esc(g.id)}" title="${g.fav ? 'Убрать из избранных' : 'В избранные'}">${ic('star')}</button>
       <button data-ehx-vsel="${esc(g.name)}" title="Озвучивать этим голосом">${esc(g.name)}</button>
-      <button data-ehx-vdel="${esc(g.name)}" title="Удалить голос со всеми образцами">${ic('x')}</button></span>`).join('')}</div>` : '');
+      <button data-ehx-vdel="${esc(g.name)}" title="Удалить голос со всеми образцами">${ic('x')}</button></span>`).join('')}</div>`;
 }
 const exSaveBtn = () => exVoiceSaved() ? `<button class="ehx-btn ghost" disabled>${ic('check')}Сохранено</button>`
   : `<button class="ehx-btn" data-ehx-save ${ex.saving ? 'disabled' : ''}>${ex.saving ? '⏳ Сохраняю…' : 'Сохранить'}</button>`;
 // 3. Текст озвучки: текст, эмоция (живой образец или обработка интонации), язык, темп, варианты
 const exCount = () => { const n = [...ex.text].length; return `${n} ${plur(n, 'символ', 'символа', 'символов')} · ≈ ${Math.max(n ? 1 : 0, Math.round(n / 13 / ex.speed))} сек`; };
 function exSpeakHTML() {
-  const head = exHead(3, 'Текст озвучки', 'Что должен сказать этот голос');
+  const head = exHead('sparkles', 'Текст озвучки', '');
   const live = new Set(echoSamples(ex.sel).map(v => v.emotion || 'neutral'));
   const own = ex.emo === 'neutral' || live.has(ex.emo);
   const langs = ex.status?.languages?.length ? ex.status.languages.map(l => [l.id, l.name]) : EHX_LANGS;
@@ -517,23 +496,41 @@ function exRender(part) {
   if (!box) return;
   if (!box.querySelector('.ehx')) box.innerHTML = `<div class="ehx">
     <header class="ehx-top"><span class="ehx-logo">${EHX_BARS}</span><div><h2>Эх<span>о</span></h2><small>озвучка голосом из видео</small></div><span class="ehx-pill" id="ehxPill"></span></header>
+    <nav class="ehx-seg ehx-tabbar" id="ehxTabs"></nav>
     <div id="ehxState"></div><div id="ehxLine"></div>
-    <div class="ehx-grid"><div class="ehx-col"><section class="ehx-card" id="ehxSrc"></section><section class="ehx-card" id="ehxVoice"></section><section class="ehx-card" id="ehxSpeak"></section><section class="ehx-card" id="ehxReels"></section><section class="ehx-card" id="ehxDesign"></section></div>
+    <div class="ehx-grid"><div class="ehx-col">
+      <section class="ehx-card" data-tab="speak" id="ehxPick"></section><section class="ehx-card" data-tab="speak" id="ehxSpeak"></section>
+      <div class="ehx-seg" data-tab="new" id="ehxNewSeg"></div>
+      <section class="ehx-card" data-tab="new" data-new="src" id="ehxSrc"></section><section class="ehx-card" data-tab="new" data-new="design" id="ehxDesign"></section>
+      <section class="ehx-card" data-tab="new" id="ehxVoice"></section>
+      <section class="ehx-card" data-tab="compare" id="ehxReels"></section></div>
       <aside class="ehx-card ehx-side" id="ehxTakes"></aside></div>
     <p class="ehx-foot">Всё работает на вашем компьютере и бесплатно — файлы никуда не отправляются. Клонируй только свой голос или голос человека, который на это согласился.</p></div>`;
   const fo = document.activeElement?.closest?.('#echoWork [data-ehx-f]'), key = fo?.dataset.ehxF, sel = fo && 'selectionStart' in fo ? [fo.selectionStart, fo.selectionEnd] : null;
-  const parts = {src: ['#ehxSrc', exSrcHTML], voice: ['#ehxVoice', exVoiceHTML], speak: ['#ehxSpeak', exSpeakHTML], takes: ['#ehxTakes', exTakesHTML], reels: ['#ehxReels', exReelsHTML], design: ['#ehxDesign', exDesignHTML]};
-  for (const [k, [id, fn]] of Object.entries(parts)) if (!part || part === k) box.querySelector(id).innerHTML = fn();
+  const parts = {src: ['#ehxSrc', exSrcHTML], voice: ['#ehxVoice', exVoiceHTML], speak: ['#ehxSpeak', exSpeakHTML], takes: ['#ehxTakes', exTakesHTML], reels: ['#ehxReels', exReelsHTML], design: ['#ehxDesign', exDesignHTML], pick: ['#ehxPick', exPickHTML]};
+  if (!part || part === 'voice') parts.pick = ['#ehxPick', exPickHTML];   // сохранили/удалили голос — список тоже
+  for (const [k, [id, fn]] of Object.entries(parts)) if (!part || part === k || (part === 'voice' && k === 'pick')) box.querySelector(id).innerHTML = fn();
+  exTabsShow();
   $('#ehxPill').innerHTML = exPill();
   $('#ehxState').innerHTML = eh.state === 'ok' ? '' : echoStatusHTML();
   exLineShow();
   box.querySelector('.ehx-grid').classList.toggle('off', eh.state !== 'ok');
   if (!part || part === 'src') exSelShow();
   if (!part || part === 'speak') exGoShow();
-  if (!part || part === 'voice' || part === 'speak') $$('#echoWork .ehx-n').forEach((n, i) => n.classList.toggle('on', exStep() === i + 1));
   box.querySelectorAll('[data-wave-src]').forEach(el => exWaveObs ? exWaveObs.observe(el) : exPeaks(el.dataset.waveSrc, +el.dataset.n).then(pk => { if (pk) el.querySelectorAll('div').forEach(d => { d.innerHTML = exBars(pk, +el.dataset.n); }); }));
   exPlayMarks();
   if (key) { const el = box.querySelector(`[data-ehx-f="${key}"]`); if (el && el !== document.activeElement) { el.focus({preventScroll: true}); if (sel && 'setSelectionRange' in el) try { el.setSelectionRange(...sel); } catch {} } }
+}
+// вкладки «Эхо»: что видно (без перерисовки карточек)
+const EHX_TABS = [['speak', 'sparkles', 'Озвучить'], ['new', 'plus', 'Новый голос'], ['compare', 'volume', 'Сравнить']];
+function exTabsShow() {
+  const box = $('#echoWork .ehx');
+  if (!box) return;
+  box.dataset.tab = ex.tab;
+  box.dataset.new = ex.newSrc;
+  $('#ehxTabs').innerHTML = EHX_TABS.map(([k, i, t]) => `<button class="${ex.tab === k ? 'on' : ''}" data-ehx-tab="${k}">${ic(i)}${t}</button>`).join('');
+  $('#ehxNewSeg').innerHTML = [['src', 'video', 'Из видео или записи'], ['design', 'wand', 'Придумать по описанию']]
+    .map(([k, i, t]) => `<button class="${ex.newSrc === k ? 'on' : ''}" data-ehx-newsrc="${k}">${ic(i)}${t}</button>`).join('');
 }
 // состояние «Эхо» (модель, языки) и готовые озвучки; модель ещё грузится — спрашиваем снова
 let exTimer = null;
@@ -764,7 +761,8 @@ async function exSaveVoice() {
     ex.voice = {...v, ...(s && typeof s === 'object' && !Array.isArray(s) ? s : {}), saved: true, name, text: ex.vText, emotion: ex.vEmo};
     ex.sel = name; exSave();
     await exVoices();
-    toast(`🎙 Голос «${name}» сохранён`, {type: 'ok'});
+    toast(`🎙 Голос «${name}» сохранён — можно озвучивать`, {type: 'ok'});
+    ex.tab = 'speak'; exSave();
     if (ex.recFor) {
       const tg = ex.recFor, old = eh.voices.filter(x => x.synthetic && x.id !== ex.voice.id && echoKey(x.name) === echoKey(tg.name) && (x.emotion || 'neutral') === tg.emo);
       for (const x of old) await echoApi('/voices/' + encodeURIComponent(x.id), null, 'DELETE').catch(() => {});
@@ -778,14 +776,13 @@ async function exSaveVoice() {
 function exPick(name) {
   const g = exGroups().find(x => echoKey(x.name) === echoKey(name));
   if (!g) return;
-  const v = g.list.find(x => x.id === g.id) || g.list[0];
-  Object.assign(ex, {sel: g.name, voice: v, vName: v.name, vText: v.text || '', vEmo: v.emotion || 'neutral'});
-  exSave(); exRender('voice'); exRender('speak');
+  ex.sel = g.name;   // карточка «Сохранить голос» — только для нового голоса, выбор её не трогает
+  exSave(); exRender('pick'); exRender('speak');
 }
 async function exSpeak() {
   if (ex.speak) return;
   if (!ex.text.trim()) { toast('Впиши текст, который скажет голос', {type: 'err'}); return $('#echoWork [data-ehx-f="text"]')?.focus(); }
-  if (!exGroups().some(g => echoKey(g.name) === echoKey(ex.sel))) return toast('Выбери голос в «Мои голоса» — или вырежи и сохрани новый', {type: 'err', ms: 7000});
+  if (!exGroups().some(g => echoKey(g.name) === echoKey(ex.sel))) return toast('Выбери голос вверху — или сделай новый во вкладке «Новый голос»', {type: 'err', ms: 7000});
   ex.speak = 'Ставлю в очередь…'; exGoShow();
   try {
     const own = ex.emo === 'neutral' || echoSamples(ex.sel).some(v => (v.emotion || 'neutral') === ex.emo);
@@ -843,6 +840,8 @@ function exSelDown(e) {
     if ('ehxRecStop' in d) return exRecStop();
     if ('ehxRecCancel' in d) return exRecCancel();
     if (d.ehxSlotrec) { const [i, e] = d.ehxSlotrec.split(':'); return exSlotRec(+i, e); }
+    if (d.ehxTab) { ex.tab = d.ehxTab; exSave(); return exTabsShow(); }
+    if (d.ehxNewsrc) { ex.newSrc = d.ehxNewsrc; exSave(); return exTabsShow(); }
     if ('ehxAb' in d) return exAB();
     if ('ehxDesign' in d) return exDesign();
     if (d.ehxDpre) { ex.dDesc = EHX_DESIGN_PRESETS[+d.ehxDpre][1]; exSave(); return exRender('design'); }
