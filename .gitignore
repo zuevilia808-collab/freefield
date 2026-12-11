@@ -8,3 +8,4 @@ pc/config.json
 outputs/
 node_modules/
 pc/mcp/.login-hold
+pc/mcp/.flow-dl-errors.log

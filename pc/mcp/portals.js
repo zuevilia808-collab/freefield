@@ -986,6 +986,8 @@ async function flowCollect(page, {kind, count, tag, key, before, timeoutMs, onSt
       catch (e) {
         // размер стоит кредитов или недоступен аккаунту — запоминаем (следующий запрос остановится до генерации)
         if (e.kind === 'credits' || e.kind === 'plan') writeState({flowRes: {...readState().flowRes, [res]: {kind: e.kind, message: e.message, date: today()}}});
+        // 2026-12-11: почему меню не сработало — в журнал (раньше причина терялась, превью 382×512 приходили молча)
+        try { fs.appendFileSync(new URL('./.flow-dl-errors.log', import.meta.url), `${new Date().toISOString()} ${res} ${e.kind || ''} ${e.message}\n`); } catch {}
         try {
           const d = await download(page, cur.src);
           results.push({...d, width: cur.w, height: cur.h, resolution: null, upscaled: false, id: flowId(cur.src),
