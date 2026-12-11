@@ -263,9 +263,11 @@ export async function sweepTabs() {
     const site = Object.keys(SITES).find(k => url.includes(SITES[k].match));
     if (!site || site === 'vids') continue;   // свои ролики Vids пользователя не трогаем (их чистит sitePage)
     const s = await ctx.newCDPSession(p).catch(() => null);
-    const win = s ? await s.send('Browser.getWindowForTarget').then(r => r.windowId, () => null) : null;
+    // 2026-12-11: дубли ищем по аккаунту (контекст профиля Chrome), а не по окну: у одного аккаунта бывает два окна
+    // (окно для входа, восстановленные окна) — и в каждом висела своя вкладка Dola/Arena
+    const acc = s ? await s.send('Target.getTargetInfo').then(r => r.targetInfo.browserContextId, () => null) : null;
     await s?.detach().catch(() => {});
-    const k = win + '|' + site;
+    const k = acc + '|' + site;
     (groups.get(k) || groups.set(k, []).get(k)).push(p);
   }
   for (const tabs of groups.values()) {
