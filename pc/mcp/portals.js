@@ -975,16 +975,18 @@ async function flowCollect(page, {kind, count, tag, key, before, timeoutMs, onSt
     // у видео с <video> в плитке адрес файла уже есть — качаем сразу, без наведения
     // картинка в нужном размере — через меню плитки Flow («Скачать» → 1K / 2K / 4K): файл как его отдаёт Flow, без пережатия.
     // Не вышло — оригинал по ссылке плитки, с пометкой (warning)
-    if (kind === 'image' && resolution) {
-      try { results.push({...(await flowMenuDownload(page, cur, {resolution, allowCredits, onStatus})), id: flowId(cur.src)}); markSynced('flow', [flowId(cur.src)]); continue; }
+    // 2026-12-11: адрес плитки (flow.google.com/asb/…) — уменьшенное превью (3:4 — 382×512); оригинал — через меню «Скачать» → 1K
+    const res = kind === 'image' ? resolution || (Math.max(cur.w, cur.h) < 1000 ? '1k' : null) : null;
+    if (res) {
+      try { results.push({...(await flowMenuDownload(page, cur, {resolution: res, allowCredits, onStatus})), id: flowId(cur.src)}); markSynced('flow', [flowId(cur.src)]); continue; }
       catch (e) {
         // размер стоит кредитов или недоступен аккаунту — запоминаем (следующий запрос остановится до генерации)
-        if (e.kind === 'credits' || e.kind === 'plan') writeState({flowRes: {...readState().flowRes, [resolution]: {kind: e.kind, message: e.message, date: today()}}});
+        if (e.kind === 'credits' || e.kind === 'plan') writeState({flowRes: {...readState().flowRes, [res]: {kind: e.kind, message: e.message, date: today()}}});
         try {
           const d = await download(page, cur.src);
           results.push({...d, width: cur.w, height: cur.h, resolution: null, upscaled: false, id: flowId(cur.src),
             ...(e.kind === 'credits' || e.kind === 'plan' ? {error: e.message, error_kind: e.kind} : {}),
-            warning: `${resolution.toUpperCase()} через меню Flow не получилось (${e.message}) — сохранён оригинал по ссылке плитки`});
+            warning: `${res.toUpperCase()} через меню Flow не получилось (${e.message}) — сохранён оригинал по ссылке плитки`});
           markSynced('flow', [flowId(cur.src)]);
         } catch (e2) { lastErr = e2; }
         continue;
