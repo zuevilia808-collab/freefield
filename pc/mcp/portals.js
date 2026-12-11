@@ -980,7 +980,9 @@ async function flowCollect(page, {kind, count, tag, key, before, timeoutMs, onSt
     // 2026-12-11: адрес плитки (flow.google.com/asb/…) — уменьшенное превью (3:4 — 382×512); оригинал — через меню «Скачать» → 1K
     const res = kind === 'image' ? resolution || (Math.max(cur.w, cur.h) < 1000 ? '1k' : null) : null;
     if (res) {
-      try { results.push({...(await flowMenuDownload(page, cur, {resolution: res, allowCredits, onStatus})), id: flowId(cur.src)}); markSynced('flow', [flowId(cur.src)]); continue; }
+      // 2026-12-11: меню иногда не успевает открыться (каждая третья картинка 3:4 приходила превью 382×512) — вторая попытка
+      const viaMenu = () => flowMenuDownload(page, cur, {resolution: res, allowCredits, onStatus});
+      try { results.push({...(await viaMenu().catch(async e => { if (['credits', 'plan', 'nores'].includes(e.kind)) throw e; await page.keyboard.press('Escape').catch(() => {}); await sleep(1500); return viaMenu(); })), id: flowId(cur.src)}); markSynced('flow', [flowId(cur.src)]); continue; }
       catch (e) {
         // размер стоит кредитов или недоступен аккаунту — запоминаем (следующий запрос остановится до генерации)
         if (e.kind === 'credits' || e.kind === 'plan') writeState({flowRes: {...readState().flowRes, [res]: {kind: e.kind, message: e.message, date: today()}}});
