@@ -1845,7 +1845,10 @@ function arenaStart({mode, prompt, imagePath, onStatus, has}) {
     await sleep(2500);
     // 2026-11-11: Arena подолгу показывает пустой каркас страницы — промпт уходил «в никуда» («чат не создался» 28 раз).
     // Ждём поле ввода; не появилось — одна перезагрузка
-    const loaded = page.locator('textarea:visible').first();
+    // 2026-12-11: поле ввода Arena стало редактором ProseMirror (div contenteditable, role=textbox) вместо textarea —
+    // Freefield считал страницу «пустой» и не отправлял ни одного промпта
+    const ARENA_BOX = 'textarea:visible, [contenteditable="true"][role="textbox"]:visible';
+    const loaded = page.locator(ARENA_BOX).first();
     if (!(await loaded.waitFor({timeout: 30000}).then(() => true, () => false))) {
       await page.reload({waitUntil: 'domcontentloaded', timeout: 60000}).catch(() => {});
       if (!(await loaded.waitFor({timeout: 45000}).then(() => true, () => false)))
@@ -1874,11 +1877,13 @@ function arenaStart({mode, prompt, imagePath, onStatus, has}) {
       await sleep(800);
       if (await remove.count() !== 1) throw new PortalError(`Arena: в форме ${await remove.count()} фото вместо одного`, 'ui');
     }
-    const box = page.locator(`textarea[placeholder^="Describe"], textarea[placeholder*="${mode}" i]`).first();
+    const box = page.locator(`textarea[placeholder^="Describe"], textarea[placeholder*="${mode}" i], [contenteditable="true"][role="textbox"]`).first();
     await box.click();
     await box.fill(prompt.slice(0, 2500));
     await sleep(400);
-    await page.getByRole('button', {name: 'Send message'}).click();
+    const send = page.getByRole('button', {name: /^(Send( message)?|Submit|Отправить)$/i}).first();
+    if (await send.isVisible().catch(() => false)) await send.click();
+    else await box.press('Enter');
     // лимит Arena показывает сразу, вместо чата
     await sleep(2500);
     const lim = (await arenaState(page)).limit;
