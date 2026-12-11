@@ -68,7 +68,7 @@ export const SITE_LABEL = {flow: 'Google Flow', arena: 'Arena', dola: 'Dola', vi
 // словами, поэтому «авто» отдаёт ей только обычные форматы.
 export const ASPECTS = {
   video: {flow: ['16:9', '9:16'], dola: ['1:1', '3:4', '4:3', '9:16', '16:9', '21:9'], arena: ['16:9', '9:16', '1:1'], vids: ['9:16', '16:9']},
-  image: {flow: ['16:9', '4:3', '1:1', '3:4', '9:16'], dola: ['1:1', '2:3', '3:4', '4:3', '9:16', '16:9'], arena: ['16:9', '4:3', '1:1', '3:4', '9:16'], vids: []},
+  image: {flow: ['16:9', '4:3', '1:1', '3:4', '9:16', '2:3', '21:9'], dola: ['1:1', '2:3', '3:4', '4:3', '9:16', '16:9'], arena: ['16:9', '4:3', '1:1', '3:4', '9:16'], vids: []},
 };
 const ratio = a => { const [w, h] = a.split(':').map(Number); return w / h; };
 // ближайший формат, который сайт умеет (3:4 для видео Flow → 9:16, 21:9 для фото → 16:9)
@@ -183,7 +183,8 @@ export function planBatch(scenarios, {open = [], seed = {}, from = 0} = {}) {
     return {n: from + i + 1, prompt: s.prompt, title: s.title || null, resolution: s.resolution || null, kind, site: slot.site, profile: slot.p, aspect: s.aspect_ratio || null, image_path: s.image_path || null, image_paths: s.image_paths || [], sheet_path: s.sheet_path || null, count: Math.min(4, Math.max(1, +s.count || 1)),
       seconds: s.seconds || null, wantModel: s.model || null, modelKey: model, ...(s.animate && {animate: s.animate}), ...(s.from && {from: s.from}),
       status: 'queued', message: 'в очереди', model: '', files: [],
-      note: over ? `${SITE_LABEL[over]}: на сегодня кредиты кончились на всех аккаунтах → ${SITE_LABEL[slot.site]}` : ''};
+      // 2026-12-10: Arena ушла во Flow с пометкой «кредиты кончились», хотя на самом деле во всех аккаунтах слетел вход — пишем причину
+      note: over ? `${SITE_LABEL[over]}: ${profileIds().every(p => loggedOut({site: over, p})) ? 'нет входа ни в одном аккаунте — войдите в окне Chrome Freefield' : 'на сегодня лимит кончился на всех аккаунтах'} → ${SITE_LABEL[slot.site]}` : ''};
   });
 }
 

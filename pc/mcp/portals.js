@@ -544,7 +544,7 @@ async function flowSettings(page, {kind, aspect, count, model, seconds, quality 
   if (!(await family.isVisible().catch(() => false))) throw new PortalError('не удалось открыть настройки генерации Flow — возможно, сайт изменил интерфейс', 'ui');
   await page.getByRole('radio', {name: kind === 'video' ? /Видео|Video/ : /Изображение|Image/}).click();
   await sleep(400);
-  await page.getByRole('radio', {name: new RegExp(`(^|\\s)${aspect}$`)}).first().click();
+  await flowAspect(page, aspect);
   await page.getByRole('radio', {name: `x${count}`, exact: true}).click();
   // модель; нет её в меню этого аккаунта — запасная (Nano Banana 2.1 → 2)
   const pick = async m => {
@@ -588,6 +588,28 @@ async function flowSettings(page, {kind, aspect, count, model, seconds, quality 
   await page.keyboard.press('Escape');
   await sleep(500);
   return {cost, model: used};
+}
+
+// Формат кадра во Flow. 2026-12-10: Flow заменил ряд кнопок-радио («16:9», «3:4»…) на выпадающий список
+// «Соотношение сторон: 16:9» с пунктами «3:4 Портрет», «9:16 Истории»… (menuitemradio) — пакеты 3:4 падали по 30 с на каждой
+// попытке. Пробуем старый вид (вдруг у какого-то аккаунта он ещё есть), потом новый список; проверяем, что формат встал
+async function flowAspect(page, aspect) {
+  const esc = aspect.replace(':', '\\:');
+  const isNow = t => new RegExp(`(^|\\s)${esc}$`).test((t || '').trim());
+  const old = page.getByRole('radio', {name: new RegExp(`(^|\\s)${esc}$`)}).first();
+  if (await old.isVisible().catch(() => false)) { await old.click(); await sleep(300); return; }
+  const btn = page.getByRole('button', {name: /Соотношение сторон|Aspect ratio/i}).first();
+  if (!(await btn.isVisible().catch(() => false))) throw new PortalError(`Flow: не нашёл выбор формата кадра (${aspect}) — сайт изменил настройки`, 'ui');
+  const label = async () => (await btn.getAttribute('aria-label').catch(() => '')) || (await btn.innerText().catch(() => ''));
+  if (isNow(await label())) return;
+  await btn.click({timeout: 8000});
+  await sleep(600);
+  const item = page.getByRole('menuitemradio', {name: new RegExp(`^${esc}(\\s|$)`)}).first();
+  if (!(await item.isVisible().catch(() => false))) { await page.keyboard.press('Escape').catch(() => {}); throw new PortalError(`Flow: в меню формата нет ${aspect}`, 'ui'); }
+  await item.click();
+  await sleep(500);
+  const now = await label();
+  if (now && !isNow(now)) throw new PortalError(`Flow: формат не переключился на ${aspect} (стоит «${now.trim()}»)`, 'ui');
 }
 
 // адрес файла Flow: раньше flow-content.google/(image|video)/<id>, теперь и flow.google.com/asb/<токен>
@@ -698,6 +720,9 @@ function flowFail(text) {
     return new PortalError(`Flow отклонил генерацию: «${msg}». На этом аккаунте — пауза 5 минут, дальше промпты раз в ${FLOW_GAPS[lvl] / 1000} с; ` +
       'другие аккаунты работают как обычно.', 'flagged');
   }
+  // 2026-12-11: «Не удалось сгенерировать изображение. Бонусы за эту генерацию контента не списаны» — обычный сбой Flow, а не
+  // конец лимита: слово «бонусы» в нём уводило задание в Dola как «quota». Сбой — повторяем, как «занято»
+  if (/не списаны|not (been )?charged|were not deducted/i.test(msg)) return new PortalError(`Flow: ${msg}`, 'busy');
   return new PortalError(`Flow: ${msg}`, /лимит|limit|quota|бонус/i.test(msg) ? 'quota' : 'busy');
 }
 
@@ -855,7 +880,8 @@ async function flowGenerateIn({kind, prompt, aspect, count, model, seconds, imag
 // 2) обычный клик, не дольше 8 с; 3) нажатие прямо в странице (DOM click) — ему не нужна «мышь», которая и зависает
 //    у фоновой/занятой вкладки; 4) не вышло — короткая ошибка без простыни Playwright.
 async function sureClick(loc, site, what = '') {
-  await loc.waitFor({state: 'visible', timeout: 15000});
+  // 2026-12-10: Dola иногда собирает поле ввода с кнопками дольше 15 с (проверено: ~20 с) — «Timeout 15000ms» 13 раз за вечер
+  await loc.waitFor({state: 'visible', timeout: 40000});
   const page = loc.page();
   const blocker = await loc.evaluate(el => {
     const r = el.getBoundingClientRect();
