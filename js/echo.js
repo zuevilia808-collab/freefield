@@ -481,6 +481,8 @@ function exTakesHTML() {
       <div class="ehx-tk"><button class="ehx-play" data-ehx-play="t:${esc(t.id)}" data-src="${esc(t.mp3 || '')}">${ic('play')}</button>
         <div><p>${esc(t.text || '')}</p>${exWave('t:' + t.id, t.mp3, 64)}</div></div>
       <small>${esc(t.voice_name || '')} · ${exT(t.duration)} · вариант ${t.take || 1}/${t.takes || 1}${t.created ? ' · ' + exDate(t.created) : ''}</small>
+      ${t.voice_name && t.text ? `<div class="ehx-temo" title="Переозвучить эту фразу в другой эмоции">${ECHO_EMO.map(([k, n]) => `<button class="${(t.emotion || 'neutral') === k ? 'on' : ''}" data-ehx-redo="${esc(t.id)}" data-emo="${k}" ${ex.redo ? 'disabled' : ''}>${k === 'neutral' ? 'Обычно' : esc(n)}</button>`).join('')}</div>` : ''}
+      ${ex.redo === t.id ? `<p class="ehx-empty">⏳ ${esc(ex.redoMsg || 'Переозвучиваю…')}</p>` : ''}
       ${acts(t, false)}</div>`).join('')
       : `<p class="ehx-empty">${ex.fav ? 'Избранных пока нет — отметь ☆ у озвучки' : 'Здесь появятся озвучки'}</p>`}</div>`;
 }
@@ -796,6 +798,22 @@ async function exSpeak() {
     if (first?.mp3) exPlay('t:' + first.id, first.mp3);
   } catch (e) { ex.speak = ''; exGoShow(); toast('Не озвучилось: ' + e.message, {type: 'err', ms: 9000}); }
 }
+// переозвучить готовую озвучку в другой эмоции: тот же голос, текст, темп, язык — новая дорожка сверху и сразу играет
+async function exRedo(id, emo) {
+  const t = ex.hist.find(x => x.id === id);
+  if (!t || ex.redo || (t.emotion || 'neutral') === emo) return;
+  ex.redo = id; ex.redoMsg = 'Переозвучиваю…'; exRender('takes');
+  try {
+    const own = emo === 'neutral' || echoSamples(t.voice_name).some(v => (v.emotion || 'neutral') === emo);
+    const takes = await echoJob(await echoApi('/speak', {voice: t.voice_name, text: t.text, emotion: emo, intensity: own ? 0.7 : ex.intensity,
+      takes: 1, speed: t.speed || 1, language: t.language && t.language !== 'auto' ? t.language : ex.lang}),
+      (m, p) => { ex.redoMsg = exProg(m, p); const el = $('#ehxTakes .ehx-take .ehx-empty'); if (el) el.textContent = '⏳ ' + ex.redoMsg; });
+    ex.fresh = new Set((takes || []).map(x => x.id));
+    ex.redo = '';
+    await exLoad();
+    if (takes?.[0]?.mp3) exPlay('t:' + takes[0].id, takes[0].mp3);
+  } catch (e) { ex.redo = ''; exRender('takes'); toast('Не переозвучилось: ' + e.message, {type: 'err', ms: 9000}); }
+}
 // отрезок ролика мышью или пальцем: края — за ручки, весь — за середину, по пустому месту — новый там же той же длины
 function exSelDown(e) {
   const s = e.target.closest('#ehxSel');
@@ -842,6 +860,7 @@ function exSelDown(e) {
     if (d.ehxSlotrec) { const [i, e] = d.ehxSlotrec.split(':'); return exSlotRec(+i, e); }
     if (d.ehxTab) { ex.tab = d.ehxTab; exSave(); return exTabsShow(); }
     if (d.ehxNewsrc) { ex.newSrc = d.ehxNewsrc; exSave(); return exTabsShow(); }
+    if (d.ehxRedo) return exRedo(d.ehxRedo, d.emo);
     if ('ehxAb' in d) return exAB();
     if ('ehxDesign' in d) return exDesign();
     if (d.ehxDpre) { ex.dDesc = EHX_DESIGN_PRESETS[+d.ehxDpre][1]; exSave(); return exRender('design'); }

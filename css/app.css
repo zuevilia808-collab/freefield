@@ -1583,3 +1583,7 @@ body[data-cm=trends] .only-trends{display:block}
 .ehx #ehxVoice:empty{display:none!important}
 .ehx[data-tab="new"] .ehx-grid,.ehx[data-tab="compare"] .ehx-grid{grid-template-columns:minmax(0,1fr)}
 .ehx[data-tab="new"] .ehx-side,.ehx[data-tab="compare"] .ehx-side{display:none}
+.ehx-temo{display:flex;flex-wrap:wrap;gap:4px;margin-top:8px}
+.ehx-temo button{height:26px;padding:0 9px;border-radius:999px;border:1px solid var(--el);font-size:11.5px;color:var(--text2);background:transparent}
+.ehx-temo button:hover:not(:disabled){border-color:var(--free);color:var(--text)}
+.ehx-temo button.on{background:var(--free);border-color:var(--free);color:var(--ink)}
