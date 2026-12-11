@@ -286,7 +286,12 @@ export async function leaseProfile(p = currentProfile()) {
 // Окна профилей, где давно ничего не делали, закрываем (2026-10-29: 7 окон, 44 процесса Chrome, 5,6 ГБ — кончалась память).
 // Последнее открытое окно не трогаем; понадобится профиль — Freefield откроет его окно снова сам
 const lastUsed = {};
+// 2026-12-11: пока пользователь входит в аккаунты (open-logins.mjs пишет в .login-hold время окончания), окна и вкладки не убираем —
+// иначе уборка закрывала окно посреди входа
+export const LOGIN_HOLD_FILE = path.join(path.dirname(fileURLToPath(import.meta.url)), '.login-hold');
+export const loginHold = () => { try { return +fs.readFileSync(LOGIN_HOLD_FILE, 'utf8') > Date.now(); } catch { return false; } };
 export async function reapIdleProfiles(idleMs = 10 * 60e3) {
+  if (loginHold()) return [];
   if (!(await cdpOnce(2500))) return [];
   const {map, count} = await openProfilesNow();
   // Default не закрываем: там живёт окно галереи (приложение Freefield), его пользователь держит открытым

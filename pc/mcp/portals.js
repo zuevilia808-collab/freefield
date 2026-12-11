@@ -251,6 +251,7 @@ const newTab = async () => { const p = await newProfilePage(); claimed.add(p); r
 // Уборка раз в минуту (пользователь 2026-10-31: «оставь только нужные, остальные снеси, и это как правило»): в каждом окне
 // по одной вкладке на сервис — остаётся та, с которой Freefield работает; пустые и страницы ошибок закрываются
 export async function sweepTabs() {
+  if ((await import('./bridge.js')).loginHold()) return 0;   // пользователь входит в аккаунты — вкладки не трогаем
   const ctx = await context();
   const working = new Set(lastTab.values());
   const groups = new Map();
