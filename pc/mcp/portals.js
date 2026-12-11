@@ -310,6 +310,11 @@ function inChat(site, url, fn) {
     if (page.url().split('#')[0] !== url) {
       await page.goto(url, {waitUntil: 'domcontentloaded', timeout: 60000});
       await sleep(3000);
+      // 2026-12-11: чат Dola дорисовывает сообщения дольше 3 с — Freefield видел пустой чат и через 5 минут писал «не выдала картинку»,
+      // хотя в чате было «Готово» и 4 картинки. Ждём картинки или ответ ещё до 15 с
+      if (site === 'dola') await page.waitForFunction(() => [...document.images].some(i => /rc_gen_image/.test(i.currentSrc || i.src))
+        || !!document.querySelector('[data-testid="message_box_failed_icon"]')
+        || /Готово|Done|лимит|limit|ошибка|error/i.test((document.querySelector('main') || document.body).innerText.slice(-600)), null, {timeout: 15000}).catch(() => {});
     }
     return fn(page);
   });
@@ -653,7 +658,8 @@ const flowScan = (page, {tag, key, count}) => page.evaluate(({tag, key, count}) 
     toast: [...document.querySelectorAll('[role="alert"], .mat-mdc-snack-bar-label')].map(e => norm(e.innerText)).filter(Boolean).pop() || '',
   };
 }, {tag, key, count});
-const flowReady = m => m.tag === 'VIDEO' || m.w >= 512;
+// 2026-12-11: превью вертикальной картинки 3:4 — 382×512, по ширине «не готова» → «Flow не выдал результат за 180 с»; считаем по длинной стороне
+const flowReady = m => m.tag === 'VIDEO' || Math.max(m.w, m.h) >= 512;
 // навести курсор на свою плитку (data-ff) и дождаться адреса видеофайла
 async function flowHoverSrc(page, tag) {
   await page.bringToFront().catch(() => {});
