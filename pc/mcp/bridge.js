@@ -8,7 +8,7 @@
 // Chrome при этом не закрывается.
 import {chromium} from 'playwright-core';
 import {currentProfile, readState, writeState} from './state.js';
-import {spawn} from 'node:child_process';
+import {spawn, execFileSync} from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
@@ -64,6 +64,33 @@ function launch(dir) {
   writeState({chromeProfile: dir});
 }
 
+// 2026-12-11: после перезагрузки пользователь открыл Freefield кнопкой на панели задач («Freefield — AI-студия», --app-id) —
+// Chrome на папке профиля Freefield запустился БЕЗ порта отладки. Второй Chrome на той же папке не стартует (команда уходит
+// в уже открытый), и все задания падали с «Chrome не запустился». Такой «глухой» Chrome закрываем и открываем снова с портом
+// (окно приложения — тоже).
+function deafChrome() {
+  if (process.platform !== 'win32') return [];
+  try {
+    const ps = `Get-CimInstance Win32_Process -Filter "Name='chrome.exe'" | Where-Object { $_.CommandLine -notmatch '--type=' } | ForEach-Object { "$($_.ProcessId)\`t$($_.CommandLine)" }`;
+    const out = execFileSync('powershell.exe', ['-NoProfile', '-Command', ps], {encoding: 'utf8', timeout: 20000, windowsHide: true});
+    const dir = PROFILE.replace(/[\\/]+$/, '').toLowerCase();
+    return out.split(/\r?\n/).filter(Boolean).map(l => { const [pid, ...c] = l.split('\t'); return {pid: +pid, cmd: c.join('\t')}; })
+      .filter(x => x.cmd.toLowerCase().replace(/\//g, '\\').includes(dir.replace(/\//g, '\\')) && !/--remote-debugging-port/.test(x.cmd));
+  } catch { return []; }
+}
+async function rescueChrome(dir) {
+  const deaf = deafChrome();
+  if (!deaf.length) return false;
+  const apps = deaf.map(x => x.cmd.match(/--app-id=([a-z]+)/)?.[1]).filter(Boolean);
+  for (const {pid} of deaf) { try { execFileSync('taskkill', ['/PID', String(pid), '/T'], {stdio: 'ignore', windowsHide: true}); } catch {} }
+  for (let i = 0; i < 30 && deafChrome().length; i++) await sleep(500);
+  for (const {pid} of deafChrome()) { try { execFileSync('taskkill', ['/PID', String(pid), '/T', '/F'], {stdio: 'ignore', windowsHide: true}); } catch {} }
+  await sleep(1500);
+  launch(dir);
+  for (const id of apps) { await sleep(2000); runChrome('Default', [`--app-id=${id}`]); }
+  for (let i = 0; i < 40 && !(await cdpUp()); i++) await sleep(500);
+  return cdpUp();
+}
 // Новое окно Chrome Freefield в профиле dir с вкладками urls (Chrome уже открыт — окно добавится к нему)
 export const openWindow = (dir, urls) => runChrome(dir, urls);
 // Открыть Chrome Freefield (в профиле dir), если он закрыт — без подключения playwright
@@ -71,7 +98,7 @@ export async function startChrome(dir) {
   if (await cdpUp()) return;
   launch(dir);
   for (let i = 0; i < 40 && !(await cdpUp()); i++) await sleep(500);
-  if (!(await cdpUp())) throw new Error('Chrome не запустился');
+  if (!(await cdpUp()) && !(await rescueChrome(dir))) throw new Error('Chrome не запустился');
 }
 
 // «Сырой» протокол отладки всего Chrome: видит вкладки всех открытых профилей по отдельности
@@ -136,9 +163,10 @@ async function closeChrome() {
 export async function ensureBrowser() {
   if (browser?.isConnected()) return browser;
   if (!(await cdpUp())) {
-    launch(readState().chromeProfile || localState().profile?.last_used || 'Default');
+    const dir = readState().chromeProfile || localState().profile?.last_used || 'Default';
+    launch(dir);
     for (let i = 0; i < 40 && !(await cdpUp()); i++) await sleep(500);
-    if (!(await cdpUp())) throw new Error('Chrome не запустился');
+    if (!(await cdpUp()) && !(await rescueChrome(dir))) throw new Error('Chrome не запустился (окно Freefield открыто без связи — закройте Chrome Freefield, он откроется сам)');
   }
   try { browser = await chromium.connectOverCDP(`http://127.0.0.1:${PORT}`); }
   catch (e) {
@@ -212,7 +240,7 @@ async function ensureProfileWindow(dir) {
   if (!(await cdpUp())) {
     launch(dir);
     for (let i = 0; i < 40 && !(await cdpUp()); i++) await sleep(500);
-    if (!(await cdpUp())) throw new Error('Chrome не запустился');
+    if (!(await cdpUp()) && !(await rescueChrome(dir))) throw new Error('Chrome не запустился');
     await sleep(1000);
   }
   delete ctxCache[dir];
