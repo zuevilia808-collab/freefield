@@ -8,8 +8,9 @@
 // Freefield как человек: если нужен вход или проверка «я не робот» — останавливается и просит пользователя.
 // Платные кредиты не тратит без allow_paid: свой счётчик бесплатных генераций за день/месяц + остаток, который пишет сайт.
 import fs from 'node:fs';
+import crypto from 'node:crypto';
 import path from 'node:path';
-import {profilePages, newProfilePage, leaseProfile, humanCheck, downloadCapture} from './bridge.js';
+import {profilePages, newProfilePage, leaseProfile, humanCheck, downloadCapture, downloadTurn} from './bridge.js';
 import {readAcct, writeAcct, currentProfile, withProfile, profileIds} from './state.js';
 import {ui, PortalError} from './portals.js';
 import {openSpace, HfError, lastQuota, zeroGpuDaily, whoamiToken} from './gradio.js';
@@ -320,7 +321,21 @@ async function readLeft(page, svc) {
   return v;
 }
 
-async function webRun(svc, {input, views, quality, texture, pbr, format, allowPaid, outDir, onStatus}) {
+// 2026-12-12: два задания на одном аккаунте работали в одной вкладке сайта — второе перезагружало страницу первому, и оба
+// забирали одну и ту же модель (цент и пятицентовик — один файл). Теперь на сайт и аккаунт — по одному заданию, остальные ждут
+const webTail = {};
+async function webRun(svc, o) {
+  const key = `${svc}@${currentProfile()}`, prev = webTail[key];
+  if (prev) o.onStatus(`${NAME(svc)}: жду, пока закончится другая модель в этом аккаунте`);
+  const run = (prev || Promise.resolve()).then(() => webRunOne(svc, o));
+  const tail = webTail[key] = run.then(() => {}, () => {});
+  tail.then(() => { if (webTail[key] === tail) delete webTail[key]; });
+  return run;
+}
+// вторая защита: сайт отдал файл, который уже был моделью другой картинки, — это чужая модель
+const MODELS_3D = new Map();   // хеш модели → хеш картинки
+const sha = b => crypto.createHash('sha1').update(b).digest('hex');
+async function webRunOne(svc, {input, views, quality, texture, pbr, format, allowPaid, outDir, onStatus}) {
   const S = SERVICES_3D[svc];
   const warnings = [], applied = {};
   // бесплатное кончилось по своему счётчику — без allow_paid не начинаем
@@ -509,7 +524,8 @@ async function webRun(svc, {input, views, quality, texture, pbr, format, allowPa
 
     // скачивание: кнопка сайта → (если есть) выбор формата → файл перехватываем
     onStatus(`${S.name}: скачиваю ${format.toUpperCase()}`);
-    const cap = await downloadCapture(page, path.join(outDir, '.download'));
+    const turn = await downloadTurn();
+    const cap = await downloadCapture(page, path.join(outDir, '.download')).catch(e => { turn(); throw e; });
     let file = null, gotFormat = null;
     try {
       await ui(async () => {
@@ -533,7 +549,7 @@ async function webRun(svc, {input, views, quality, texture, pbr, format, allowPa
         }
       });
       file = await cap.wait(modelUrls.some(m => fresh(m) && /\.glb(\?|$)/i.test(m.url)) ? 45000 : 180000);
-    } finally { await cap.stop(); }
+    } finally { await cap.stop().catch(() => {}); turn(); }
     // кнопка сайта файл не отдала (Tripo 2026-11-02: «Экспорт» у бесплатного аккаунта ничего не запускает) — берём модель,
     // которую сайт сам загрузил в свой просмотрщик (у Tripo это полная модель с PBR-текстурой, сжатая meshopt)
     if (!file) {
@@ -552,6 +568,10 @@ async function webRun(svc, {input, views, quality, texture, pbr, format, allowPa
       }
     }
     if (!file) throw new PortalError(`${S.name}: сайт не отдал файл модели — скачайте вручную в окне Chrome Freefield`, 'busy');
+    const mHash = sha(fs.readFileSync(file.path)), iHash = sha(input.buf);
+    if (MODELS_3D.has(mHash) && MODELS_3D.get(mHash) !== iHash)
+      throw new PortalError(`${S.name}: сайт отдал модель от другой картинки — не беру, повторите`, 'busy');
+    MODELS_3D.set(mHash, iHash);
     track3d(svc, {downloads: 1});
     markSeen(modelUrls.map(m => modelKey(m.url)));   // всё, что просмотрщик показывал, — в следующий раз уже не новое
     await readLeft(page, svc).catch(() => null);

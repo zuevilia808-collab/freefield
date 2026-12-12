@@ -419,6 +419,17 @@ const DL_HOOK = () => {
   HTMLAnchorElement.prototype.click = function () { if (take(this)) return; return click.apply(this, arguments); };
   document.addEventListener('click', e => { const a = e.target?.closest?.('a'); if (a && take(a)) e.preventDefault(); }, true);
 };
+// 2026-12-12: перехват — строго по одному на весь Chrome. Перехваченный файл лежит в общей переменной вкладки, а папка скачивания —
+// общая у окна: при двух скачиваниях сразу файл доставался тому, кто первым проверил (картинки и 3D-модели менялись местами).
+// Очередь берут ДО ui() и отдают после stop()
+let dlTail = Promise.resolve();
+export async function downloadTurn() {
+  let done;
+  const prev = dlTail;
+  dlTail = new Promise(r => { done = r; });
+  await prev;
+  return done;
+}
 export async function downloadCapture(page, dir) {
   fs.mkdirSync(dir, {recursive: true});
   await page.evaluate(DL_HOOK).catch(() => {});

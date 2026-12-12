@@ -2,7 +2,7 @@
 // Работает как человек в видимом окне: промпты отправляет по одному, а результатов ждёт сразу нескольких.
 // Если сайт просит войти, пройти проверку «я не робот» или жалуется на подозрительную активность —
 // останавливается и сообщает пользователю, ничего не обходит.
-import {context, humanCheck, leaseProfile, profilePages, newProfilePage, downloadCapture} from './bridge.js';
+import {context, humanCheck, leaseProfile, profilePages, newProfilePage, downloadCapture, downloadTurn} from './bridge.js';
 import {imageSize} from './media.js';
 // данные аккаунтов — у каждого профиля Chrome свои (state.js: withProfile)
 import {HERE, readAcct as readState, writeAcct as writeState, currentProfile} from './state.js';
@@ -623,10 +623,54 @@ async function flowAspect(page, aspect) {
 // адрес файла Flow: раньше flow-content.google/(image|video)/<id>, теперь и flow.google.com/asb/<токен>
 export const flowMedia = page => page.evaluate(() => [...document.querySelectorAll('img, video')].map(e => ({
   tag: e.tagName, src: e.currentSrc || e.src || e.querySelector('source')?.src || '',
-  w: e.naturalWidth || e.videoWidth || 0, h: e.naturalHeight || e.videoHeight || 0,
+  w: e.naturalWidth || e.videoWidth || 0, h: e.naturalHeight || e.videoHeight || 0, mid: e.dataset.mediaId || null,
 })).filter(m => /^https:\/\/(flow-content\.google\/|flow\.google\.com\/asb\/)/.test(m.src)));
 // одна и та же плитка бывает то картинкой-превью, то видео — сравниваем по id, а не по адресу
 export const flowId = src => src.match(/\/(?:image|video)\/([0-9a-f-]{8,})/)?.[1] || src.split('?')[0];
+const mediaId = m => m.mid || flowId(m.src);   // data-media-id плитки — постоянный номер файла во Flow
+
+// Чей это файл — говорит сам Flow (2026-12-12: картинки двух чатов на одном аккаунте менялись местами: монета получала ладонь,
+// прилавок — фламинго за столом). Страница Flow в ответе на генерацию получает промпт, номер файла и адрес оригинала —
+// Freefield читает эти ответы и берёт файл со СВОИМ промптом, а не угадывает по плиткам и не ловит скачивание из меню.
+const flowNets = new WeakMap();   // вкладка → номер файла → {prompts, url}
+const oneLine = t => String(t || '').replace(/\s+/g, ' ').trim();
+export function flowNetParse(text, net) {
+  const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+  const strings = (n, out = []) => { if (typeof n === 'string') out.push(n); else if (Array.isArray(n)) n.forEach(x => strings(x, out)); return out; };
+  const walk = n => {
+    if (!Array.isArray(n)) return;
+    if (typeof n[0] === 'string' && UUID.test(n[0])) {
+      const all = strings(n), urls = all.filter(x => /^https:\/\/[^ ]*(flow-content\.google|\/asb\/)/.test(x));
+      if (urls.length) {
+        const e = net.get(n[0]) || {prompts: new Set(), url: null};
+        all.filter(x => x.length > 2 && !/^https?:/.test(x) && !UUID.test(x)).forEach(x => e.prompts.add(oneLine(x)));
+        e.url = urls.find(u => u.includes(`flow-content.google/image/${n[0]}`)) || e.url;
+        net.set(n[0], e);
+      }
+    }
+    n.forEach(walk);
+  };
+  for (const line of text.split('\n')) {
+    if (!line.startsWith('[[')) continue;
+    try { for (const r of JSON.parse(line)) if (r?.[0] === 'wrb.fr' && typeof r[2] === 'string') walk(JSON.parse(r[2])); } catch {}
+  }
+  return net;
+}
+function flowNet(page) {
+  let net = flowNets.get(page);
+  if (net) return net;
+  flowNets.set(page, net = new Map());
+  page.on('response', async r => {
+    if (!/\/batchexecute/.test(r.url())) return;
+    const text = await r.text().catch(() => '');
+    if (/flow-content\.google|\/asb\//.test(text)) flowNetParse(text, net);
+  });
+  return net;
+}
+// true — файл с нашим промптом, false — с чужим, null — Flow про него не сообщал
+const letters = t => t.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '');
+const samePrompt = (e, full) => { if (e.prompts.has(full)) return true; const f = letters(full); return [...e.prompts].some(x => letters(x) === f); };
+const flowOwns = (net, id, full) => { const e = net.get(id); return e ? samePrompt(e, full) : null; };
 
 // Несколько генераций в одном проекте Flow сразу. Пока генерация идёт, её плитка показывает текст промпта и процент —
 // по тексту Freefield находит и помечает свои плитки (data-ff), а потом забирает из них готовый результат или ошибку.
@@ -645,7 +689,7 @@ const flowScan = (page, {tag, key, count}) => page.evaluate(({tag, key, count}) 
   let tiles = [...document.querySelectorAll('flow-grid-tile-container')];
   if (!tiles.length) tiles = [...document.querySelectorAll('[class*="tile-row"] > *')];
   const media = t => [...t.querySelectorAll('img, video')].map(e => ({tag: e.tagName, src: e.currentSrc || e.src || e.querySelector('source')?.src || '',
-    w: e.naturalWidth || e.videoWidth || 0, h: e.naturalHeight || e.videoHeight || 0})).find(x => /^https:\/\/(flow-content\.google\/|flow\.google\.com\/asb\/)/.test(x.src)) || null;
+    w: e.naturalWidth || e.videoWidth || 0, h: e.naturalHeight || e.videoHeight || 0, mid: e.dataset.mediaId || null})).find(x => /^https:\/\/(flow-content\.google\/|flow\.google\.com\/asb\/)/.test(x.src)) || null;
   // плитка-ошибка текста промпта не содержит («warning Ошибка … refresh»); сам промпт может содержать слово error
   const failed = text => !text.includes(key) && /(^|\s)(warning|error)(\s|$)|Ошибка|не удалось|failed/i.test(text) && !/\d\s?%/.test(text);
   const mineNow = () => tiles.filter(t => t.dataset.ff === tag).length;
@@ -807,6 +851,7 @@ async function flowGenerateIn({kind, prompt, aspect, count, model, seconds, imag
    return ui(async () => {
     if (flowPaused()) throw new PortalError(`Flow недавно пожаловался на подозрительную активность — пауза до ${new Date(readState().flowPause).toLocaleTimeString('ru', {hour: '2-digit', minute: '2-digit'})}`, 'flagged');
     const page = await sitePage('flow');
+    const net = flowNet(page);
     await assertReady(page, 'flow');
     onStatus('открываю проект Flow');
     await flowProject(page);
@@ -820,7 +865,7 @@ async function flowGenerateIn({kind, prompt, aspect, count, model, seconds, imag
     const {cost, model: used} = await flowSettings(page, {kind, aspect, count, model, seconds, allowCredits});
     if (used !== model) { onStatus(`${model.label} сейчас не подходит — беру ${used.label}`); model = used; }
     spent = cost ?? (model.credits || 0) * count;
-    const before = new Set((await flowMedia(page)).map(m => flowId(m.src)));
+    const before = new Set([...net.keys(), ...(await flowMedia(page)).flatMap(m => [mediaId(m), flowId(m.src)])]);
     const errors0 = (await flowScan(page, {tag: '-', key: '\u0000', count: 0})).errors;
     const box = page.locator('[contenteditable="true"]').first();
     await box.click({timeout: 8000}).catch(() => box.focus());
@@ -874,7 +919,7 @@ async function flowGenerateIn({kind, prompt, aspect, count, model, seconds, imag
    });
   });
   onStatus(`Flow генерирует (${model.label})`);
-  const res = (await flowCollect(page, {kind, count, tag, key, before, timeoutMs, onStatus, resolution, allowCredits, free})).map(r => ({...r, model: model.label}));
+  const res = (await flowCollect(page, {kind, count, full, tag, key, before, timeoutMs, onStatus, resolution, allowCredits, free})).map(r => ({...r, model: model.label}));
   // стоимость — как написал сам Flow в настройках («Стоимость генерации в бонусах: N»), иначе по таблице моделей
   flowSpend(spent);
   track('flow', {[kind === 'video' ? 'videos' : 'images']: res.length, credits: spent});
@@ -920,10 +965,11 @@ async function problemShot(page, site) {
   } catch { return null; }
 }
 // Ждёт свои плитки, затем скачивает их; для видео — сам видеофайл
-async function flowCollect(page, {kind, count, tag, key, before, timeoutMs, onStatus, resolution, allowCredits, free = () => {}}) {
+async function flowCollect(page, {kind, count, full, tag, key, before, timeoutMs, onStatus, resolution, allowCredits, free = () => {}}) {
   const t0 = Date.now();
   const got = [];
-  const take = m => { const id = flowId(m.src); if (!got.some(g => flowId(g.src) === id)) { got.push(m); flowClaimed.add(id); markOurs('flow', [id]); } };
+  const net = flowNet(page);
+  const take = m => { const id = mediaId(m); if (!got.some(g => mediaId(g) === id)) { got.push(m); flowClaimed.add(id); markOurs('flow', [id]); } };
   let lost = 0, failed = [], started = false, lastMove = Date.now(), lastSig = '', retries = 0, suspText = '';
   while (got.length < count) {
     // нет движения (процентов, новых плиток, готовых файлов) 2,5 минуты — не ждём до конца: снимок экрана и следующая попытка
@@ -936,7 +982,10 @@ async function flowCollect(page, {kind, count, tag, key, before, timeoutMs, onSt
     await sleep(3000);
     await captchaCheck(page, 'flow');
     const s = await flowScan(page, {tag, key: key(), count});
-    for (const x of s.mine) if (x.media && flowReady(x.media)) take(x.media);
+    // свои картинки — по промпту из ответа Flow; плитка нужна, только если Flow про файл не сообщил
+    if (kind === 'image') for (const [id, e] of net) if (got.length < count && e.url && samePrompt(e, full) && !before.has(id) && !flowClaimed.has(id)) take({tag: 'IMG', src: e.url, mid: id, w: 0, h: 0});
+    // метка плитки могла достаться чужому файлу (Flow переиспользует плитки сетки) — с чужим промптом не берём
+    for (const x of s.mine) if (got.length < count && x.media && flowReady(x.media) && flowOwns(net, mediaId(x.media), full) !== false && !flowClaimed.has(mediaId(x.media))) take(x.media);
     // видео готово, но адреса файла в плитке нет — наводим курсор на свою плитку и берём адрес
     if (got.length < count && s.mine.some(x => x.videoDone)) {
       const src = await ui(() => flowHoverSrc(page, tag)).catch(() => null);
@@ -954,7 +1003,11 @@ async function flowCollect(page, {kind, count, tag, key, before, timeoutMs, onSt
     if (failed.length && got.length + failed.length >= count) break;
     // метка пропала (Flow перерисовал сетку): свои плитки уже не ждут — берём новые готовые, ничьи
     lost = s.mine.length ? 0 : lost + 1;
-    if (lost >= 2) for (const m of s.fresh) if (got.length < count && flowReady(m) && !before.has(flowId(m.src)) && !flowClaimed.has(flowId(m.src))) take(m);
+    if (lost >= 2) for (const m of s.fresh) if (got.length < count && flowReady(m) && !before.has(mediaId(m)) && !before.has(flowId(m.src)) && !flowClaimed.has(mediaId(m))) {
+      // ничья плитка: промпт чужой — нет; неизвестен, а идут и другие генерации — картинку не угадываем
+      const own = flowOwns(net, mediaId(m), full);
+      if (own === true || (own === null && (kind === 'video' || flowInflight.size < 2))) take(m);
+    }
     // проверка, что генерация правда идёт: своя плитка или хоть одна плитка с процентом за 1,5 минуты
     started ||= s.mine.length > 0 || s.pending > 0 || got.length > 0;
     if (!started && Date.now() - t0 > 90000)
@@ -968,21 +1021,31 @@ async function flowCollect(page, {kind, count, tag, key, before, timeoutMs, onSt
   if (!got.length) throw flowFail(failed[0]?.text || 'генерация не удалась');
   free();   // Flow свою работу сделал — место для следующего промпта, пока эти скачиваются
   await sleep(1500);   // дать догрузиться финальным версиям
-  const latest = new Map((await flowMedia(page)).map(m => [flowId(m.src), m]));
+  const latest = new Map((await flowMedia(page)).map(m => [mediaId(m), m]));
   const results = [];
   let lastErr = null;
   for (const m of got.slice(0, count)) {
-    const cur = latest.get(flowId(m.src)) || m;
+    const cur = latest.get(mediaId(m)) || m, id = mediaId(m);
     onStatus(`скачиваю ${results.length + 1} из ${Math.min(count, got.length)}`);
     // у видео с <video> в плитке адрес файла уже есть — качаем сразу, без наведения
     // картинка в нужном размере — через меню плитки Flow («Скачать» → 1K / 2K / 4K): файл как его отдаёт Flow, без пережатия.
     // Не вышло — оригинал по ссылке плитки, с пометкой (warning)
     // 2026-12-11: адрес плитки (flow.google.com/asb/…) — уменьшенное превью (3:4 — 382×512); оригинал — через меню «Скачать» → 1K
+    // 2026-12-12: оригинал — сразу по адресу из ответа Flow: без меню и перехвата, где файл доставался чужому заданию
+    const orig = kind === 'image' && (!resolution || resolution === '1k') ? net.get(id)?.url : null;
+    if (orig) {
+      const d = await download(page, orig).catch(() => null), size = d && imageSize(d.buf);
+      if (size && Math.max(size.width, size.height) >= 1000) {
+        results.push({...d, width: size.width, height: size.height, ...(resolution ? {resolution: '1K', upscaled: false} : {}), id});
+        markSynced('flow', [id]);
+        continue;
+      }
+    }
     const res = kind === 'image' ? resolution || (Math.max(cur.w, cur.h) < 1000 ? '1k' : null) : null;
     if (res) {
       // 2026-12-11: меню иногда не успевает открыться (каждая третья картинка 3:4 приходила превью 382×512) — вторая попытка
       const viaMenu = () => flowMenuDownload(page, cur, {resolution: res, allowCredits, onStatus});
-      try { results.push({...(await viaMenu().catch(async e => { if (['credits', 'plan', 'nores'].includes(e.kind)) throw e; await page.keyboard.press('Escape').catch(() => {}); await sleep(1500); return viaMenu(); })), id: flowId(cur.src)}); markSynced('flow', [flowId(cur.src)]); continue; }
+      try { results.push({...(await viaMenu().catch(async e => { if (['credits', 'plan', 'nores'].includes(e.kind)) throw e; await page.keyboard.press('Escape').catch(() => {}); await sleep(1500); return viaMenu(); })), id}); markSynced('flow', [id]); continue; }
       catch (e) {
         // размер стоит кредитов или недоступен аккаунту — запоминаем (следующий запрос остановится до генерации)
         if (e.kind === 'credits' || e.kind === 'plan') writeState({flowRes: {...readState().flowRes, [res]: {kind: e.kind, message: e.message, date: today()}}});
@@ -990,10 +1053,10 @@ async function flowCollect(page, {kind, count, tag, key, before, timeoutMs, onSt
         try { fs.appendFileSync(new URL('./.flow-dl-errors.log', import.meta.url), `${new Date().toISOString()} ${res} ${e.kind || ''} ${e.message}\n`); } catch {}
         try {
           const d = await download(page, cur.src);
-          results.push({...d, width: cur.w, height: cur.h, resolution: null, upscaled: false, id: flowId(cur.src),
+          results.push({...d, width: cur.w, height: cur.h, resolution: null, upscaled: false, id,
             ...(e.kind === 'credits' || e.kind === 'plan' ? {error: e.message, error_kind: e.kind} : {}),
             warning: `${res.toUpperCase()} через меню Flow не получилось (${e.message}) — сохранён оригинал по ссылке плитки`});
-          markSynced('flow', [flowId(cur.src)]);
+          markSynced('flow', [id]);
         } catch (e2) { lastErr = e2; }
         continue;
       }
@@ -1003,9 +1066,9 @@ async function flowCollect(page, {kind, count, tag, key, before, timeoutMs, onSt
       await sleep(600);
       try { return await flowVideoSrc(page, cur.src); } finally { await page.mouse.move(5, 5).catch(() => {}); }
     }) : cur.src;
-    try { results.push({...(await download(page, src)), width: cur.w, height: cur.h, id: flowId(cur.src)}); }
+    try { results.push({...(await download(page, src)), width: cur.w, height: cur.h, id}); }
     catch (e) { lastErr = e; continue; }   // не скачался один вариант — сохраняем остальные (заберёт синхронизация)
-    markSynced('flow', [flowId(cur.src), flowId(src)]);   // синхронизация не будет качать это второй раз
+    markSynced('flow', [id, flowId(src)]);   // синхронизация не будет качать это второй раз
   }
   if (!results.length && lastErr) throw lastErr;
   return results;
@@ -1024,11 +1087,12 @@ export function flowResBlocked(resolution, allowCredits) {
 const sniffMime = (buf, name = '') => ({png: 'image/png', jpeg: 'image/jpeg', webp: 'image/webp', gif: 'image/gif'})[imageSize(buf)?.format] ||
   ({'.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.webp': 'image/webp'})[path.extname(name).toLowerCase()] || 'application/octet-stream';
 export async function flowMenuDownload(page, media, {resolution = '1k', allowCredits = false, onStatus = () => {}} = {}) {
-  const id = flowId(media.src), want = FLOW_RES[resolution] || 1;
+  const id = mediaId(media), want = FLOW_RES[resolution] || 1;
   const dir = path.join(os.tmpdir(), 'freefield-dl', crypto.randomBytes(5).toString('hex'));
   let cap = null, chosen = '';
   const menuTexts = () => page.evaluate(() => [...document.querySelectorAll('[role="menuitem"], [role="menuitemradio"]')]
     .filter(e => e.getClientRects().length).map(e => (e.innerText || e.textContent || '').replace(/\s+/g, ' ').trim())).catch(() => []);
+  const turn = await downloadTurn();   // до очереди кликов: иначе два скачивания ждали бы друг друга
   try {
     await ui(async () => {
       await page.bringToFront().catch(() => {});
@@ -1037,7 +1101,7 @@ export async function flowMenuDownload(page, media, {resolution = '1k', allowCre
       // плитка с этим результатом (по id файла в адресе картинки), её центр — навести курсор, чтобы появилась кнопка меню
       const box = await page.evaluate(id => {
         document.querySelectorAll('[data-ffdl]').forEach(e => e.removeAttribute('data-ffdl'));
-        const el = [...document.querySelectorAll('img, video')].find(e => (e.currentSrc || e.src || '').includes(id));
+        const el = [...document.querySelectorAll('img, video')].find(e => e.dataset.mediaId === id || (e.currentSrc || e.src || '').includes(id));
         const tile = el?.closest('flow-grid-tile-container, flow-tile-container, [class*="tile-container"]') || el?.parentElement;
         if (!tile) return null;
         tile.scrollIntoView({block: 'center'});
@@ -1110,6 +1174,7 @@ export async function flowMenuDownload(page, media, {resolution = '1k', allowCre
       resolution: `${want}K`, upscaled: want > 1, menu: chosen};
   } finally {
     await cap?.stop();
+    turn();
     await page.keyboard.press('Escape').catch(() => {});
     await page.mouse.move(5, 5).catch(() => {});
     fs.rmSync(dir, {recursive: true, force: true});
@@ -1140,14 +1205,14 @@ export const flowUpscaleById = ({id, project, resolution, allowCredits = false, 
   }));
   // сетка большая — прокручиваем, пока плитка с этим id не появится
   for (let i = 0; i < 40; i++) {
-    const has = await page.evaluate(id => [...document.querySelectorAll('img, video')].some(e => (e.currentSrc || e.src || '').includes(id)), id).catch(() => false);
+    const has = await page.evaluate(id => [...document.querySelectorAll('img, video')].some(e => e.dataset.mediaId === id || (e.currentSrc || e.src || '').includes(id)), id).catch(() => false);
     if (has) break;
     if (i === 39) throw new PortalError('картинка не найдена в проекте Flow (её удалили или это другой аккаунт)', 'notfound');
     await page.mouse.wheel(0, 900).catch(() => {});
     await sleep(700);
   }
-  const src = await page.evaluate(id => [...document.querySelectorAll('img, video')].map(e => e.currentSrc || e.src || '').find(s => s.includes(id)), id);
-  return flowMenuDownload(page, {src}, {resolution, allowCredits, onStatus});
+  const src = await page.evaluate(id => [...document.querySelectorAll('img, video')].find(e => e.dataset.mediaId === id || (e.currentSrc || e.src || '').includes(id))?.src || '', id);
+  return flowMenuDownload(page, {src, mid: id}, {resolution, allowCredits, onStatus});
 });
 
 // Навести курсор на плитку и дождаться ссылки на сам видеофайл
